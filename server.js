@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { runMatch, enemyController, builtinController, webhookController } from './src/arena.js';
 import { ENEMIES, enemyById } from './src/enemies.js';
 import { PLAYERS } from './src/players.js';
-import { RULES } from './src/engine.js';
+import { RULES, rulesView } from './src/engine.js';
 import { attachTrace, n8nConfig } from './src/n8n.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
@@ -113,9 +113,9 @@ async function handleMatch(req, res) {
 function probeView() {
   return {
     turn: 0, maxTurns: RULES.maxTurns, distance: 7,
-    you: { hp: 100, maxHp: 100, energy: 50, position: 1, lastAction: null, history: [] },
-    enemy: { hp: 100, maxHp: 100, energy: 50, position: 8, lastAction: null, history: [] },
-    rules: { laneLength: RULES.laneLength, laserRange: RULES.actions.laser.range, heavyRange: RULES.actions.heavy.range, costs: Object.fromEntries(Object.entries(RULES.actions).map(([k, v]) => [k, v.cost])) },
+    you: { hp: 100, maxHp: 100, energy: 50, position: 1, burning: 0, frozen: false, lastAction: null, history: [] },
+    enemy: { hp: 100, maxHp: 100, energy: 50, position: 8, burning: 0, frozen: false, lastAction: null, history: [] },
+    rules: rulesView(),
   };
 }
 

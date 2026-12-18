@@ -160,7 +160,7 @@
   <span class="k">"you"</span>:   { <span class="k">"hp"</span>: 64, <span class="k">"energy"</span>: 35, <span class="k">"position"</span>: 3 },
   <span class="k">"enemy"</span>: { <span class="k">"hp"</span>: 40, <span class="k">"energy"</span>: 50,
              <span class="k">"lastAction"</span>: "shield" },
-  <span class="k">"rules"</span>: { <span class="k">"laserRange"</span>: 5, <span class="k">"heavyRange"</span>: 1 }
+  <span class="k">"rules"</span>: { <span class="k">"weapons"</span>: {...}, <span class="k">"shields"</span>: {...} }
 }</pre>
       </div>
       <div style="min-width:0">
@@ -169,7 +169,7 @@
   <span class="k">"action"</span>: "laser",
   <span class="k">"executionId"</span>: "{{ $execution.id }}"
 }</pre>
-        <p class="intro" style="margin:16px 0 0;font-size:17px">Actions: <code>advance</code>, <code>retreat</code>, <code>laser</code>, <code>heavy</code>, <code>shield</code>, <code>recharge</code>. Return <code>executionId</code> and the arena can light up the nodes that ran.</p>
+        <p class="intro" style="margin:16px 0 0;font-size:17px">Moves: <code>advance</code>, <code>retreat</code>, <code>recharge</code>. Weapons: <code>axe</code>, <code>flame</code>, <code>frost</code>, <code>laser</code>, <code>rocket</code>. Shields: <code>energy-shield</code>, <code>heat-shield</code>, <code>kinetic-shield</code>. Return <code>executionId</code> and the arena can light up the nodes that ran.</p>
       </div>
     </div>
   </div>
@@ -185,8 +185,8 @@
         <tbody>
           <tr><td>1</td><td>Training Dummy</td><td>The webhook contract. The starter workflow already wins.</td></tr>
           <tr><td>2</td><td>Plinker</td><td>Energy: an IF that recharges before you run dry.</td></tr>
-          <tr><td>3</td><td>Turtle</td><td>Distance checks, and when the heavy attack is worth it.</td></tr>
-          <tr><td>4</td><td>Berserker</td><td>Kiting: a Switch on distance.</td></tr>
+          <tr><td>3</td><td>Turtle</td><td>Picking the right weapon: its energy shield stops lasers and rockets, nothing else.</td></tr>
+          <tr><td>4</td><td>Berserker</td><td>Keeping your distance: a Switch on distance, and frost to stop it advancing.</td></tr>
           <tr><td>5</td><td>The Accountant</td><td>Combining conditions on your energy and the enemy's.</td></tr>
           <tr><td>6</td><td>The Mimic<span class="boss">BOSS</span></td><td>Unpredictability: use history, a Code node or an AI agent.</td></tr>
         </tbody>
