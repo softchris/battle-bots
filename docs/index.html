@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>n8n Battle Bots: your workflow is your bot</title>
+<meta name="description" content="Build a bot in n8n, point it at the arena and watch it play turn by turn. A single-player campaign that teaches workflow logic.">
+<meta property="og:title" content="n8n Battle Bots">
+<meta property="og:description" content="Your workflow is your bot. Build it in n8n, then watch every decision light up the node that made it.">
+<meta property="og:image" content="https://softchris.github.io/battle-bots/images/demo-poster-play.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="images/n8n-logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zalando+Sans:wght@400;500;600&family=DM+Mono&display=swap" rel="stylesheet">
+<style>
+  /* n8n Light mode tokens (design.md) */
+  :root {
+    --bg: #FAFAFA; --bg2: #F1F1F1; --bg3: #EAEAEA; --pink: #FF91AC; --pink10: #FFE8EC; --deep: #87003C;
+    --ink: #191919; --ink2: rgba(25, 25, 25, .62); --dot: #D6D6D6; --stroke: #E0E0E0; --stroke2: #BFBFBF; --white: #FFFFFF;
+    --sans: "n8n Baumer Uniwidth", "Zalando Sans", system-ui, sans-serif;
+    --mono: "n8n Baumer Mono", "DM Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 96px; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 18px; line-height: 1.45; font-feature-settings: "liga" 1; }
+  h1, h2, h3 { font-weight: 500; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+  p { text-wrap: pretty; }
+  a { color: inherit; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  .dots { background-image: radial-gradient(circle, var(--dot) 2px, transparent 2.5px); background-size: 32px 32px; background-position: 16px 16px; }
+
+  /* nav */
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(250, 250, 250, .92); backdrop-filter: blur(12px); border-bottom: 1px solid var(--stroke); }
+  nav .wrap { display: flex; align-items: center; gap: 24px; height: 72px; }
+  nav .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font-weight: 500; font-size: 20px; white-space: nowrap; }
+  nav .brand img { height: 24px; width: auto; display: block; }
+  nav .links { margin-left: auto; display: flex; gap: 24px; font-size: 16px; }
+  nav .links a { text-decoration: none; color: var(--ink2); }
+  nav .links a:hover { color: var(--ink); }
+
+  /* capsules: connected, with node dots */
+  .caps { display: inline-flex; align-items: center; margin-bottom: 32px; }
+  .cap { font-family: var(--mono); text-transform: uppercase; letter-spacing: .02em; font-size: 14px; line-height: 18px; padding: 8px 20px; border-radius: 400px; background: var(--bg3); white-space: nowrap; }
+  .cap.pink { background: var(--pink); }
+  .cdot { width: 10px; height: 10px; border-radius: 50%; background: var(--ink); margin: 0 -5px; position: relative; z-index: 1; flex: none; }
+
+  /* hero */
+  .hero { padding: 96px 0 64px; }
+  .hero h1 { font-size: clamp(48px, 8vw, 96px); line-height: .95; max-width: 900px; }
+  .lead { font-size: clamp(18px, 2.2vw, 22px); max-width: 680px; margin: 24px 0 32px; color: var(--ink2); }
+  .btns { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 14px 24px; border-radius: 8px; font-weight: 500; font-size: 16px; text-decoration: none; background: var(--bg2); border: 1px solid var(--stroke); }
+  .btn.primary { background: var(--pink); border-color: var(--pink); }
+  .btn:hover { background: var(--bg3); } .btn.primary:hover { background: #FFBCCA; }
+
+  /* video */
+  .video { margin: 0 0 96px; background: var(--white); border: 1px solid var(--stroke); border-radius: 24px; padding: 12px; box-shadow: 12px 12px 0 var(--bg3); }
+  .video video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 16px; background: var(--bg2); }
+  .video p { margin: 12px 8px 4px; font-size: 15px; color: var(--ink2); }
+
+  section { padding: 0 0 96px; }
+  section > .wrap > h2 { font-size: clamp(32px, 4.5vw, 48px); line-height: 1.05; margin-bottom: 16px; }
+  .intro { color: var(--ink2); max-width: 720px; margin: 0 0 40px; font-size: 20px; }
+
+  /* deboss cards (Deboss Primary M, Light) */
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  .card { background: var(--bg); border-radius: 16px; padding: 32px; box-shadow: inset 8px 8px 12px 0 #EAEAEA, inset -8px -8px 12px 0 #FFFFFF; min-width: 0; }
+  .card .n { font-family: var(--mono); font-size: 14px; letter-spacing: .02em; display: inline-block; background: var(--pink); border-radius: 400px; padding: 4px 12px; margin-bottom: 16px; }
+  .card h3 { font-size: 24px; margin-bottom: 8px; }
+  .card p { margin: 0; color: var(--ink2); }
+
+  pre { margin: 0; background: var(--ink); color: var(--bg); border-radius: 12px; padding: 20px 24px; font-family: var(--mono); font-size: 15px; line-height: 1.5; overflow-x: auto; }
+  pre .k { color: var(--pink); }
+  .label { font-family: var(--mono); text-transform: uppercase; letter-spacing: .02em; font-size: 14px; margin: 0 0 12px; }
+  code { font-family: var(--mono); font-size: .9em; background: var(--bg3); padding: 2px 6px; border-radius: 4px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 17px; }
+  th, td { text-align: left; padding: 16px 12px; border-bottom: 1px solid var(--stroke); vertical-align: top; }
+  th { font-family: var(--mono); font-weight: 400; text-transform: uppercase; letter-spacing: .02em; font-size: 13px; color: var(--ink2); }
+  td:first-child { font-family: var(--mono); width: 48px; }
+  .boss { font-family: var(--mono); font-size: 12px; background: var(--pink); border-radius: 400px; padding: 2px 8px; margin-left: 8px; vertical-align: 2px; }
+  .table-wrap { overflow-x: auto; background: var(--white); border: 1px solid var(--stroke); border-radius: 16px; padding: 8px 16px; }
+
+  ol.steps { margin: 0; padding-left: 24px; display: grid; gap: 12px; color: var(--ink2); }
+  ol.steps strong { color: var(--ink); font-weight: 500; }
+
+  footer { border-top: 1px solid var(--stroke); padding: 40px 0 64px; color: var(--ink2); font-size: 15px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
+  footer img { height: 20px; display: block; }
+
+  @media (max-width: 820px) {
+    .grid3, .grid2 { grid-template-columns: minmax(0, 1fr); }
+    nav .links a:not(.gh) { display: none; }
+    .hero { padding: 56px 0 40px; }
+    .card { padding: 24px; }
+  }
+</style>
+</head>
+<body>
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="images/n8n-logo.svg" alt="n8n"> Battle Bots</a>
+    <div class="links">
+      <a href="#demo">Demo</a>
+      <a href="#how">How it works</a>
+      <a href="#campaign">Campaign</a>
+      <a href="#start">Get started</a>
+      <a class="gh" href="https://github.com/softchris/battle-bots">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero dots" id="top">
+  <div class="wrap">
+    <div class="caps"><i class="cdot"></i><span class="cap pink">n8n battle bots</span><i class="cdot"></i><span class="cap">single-player MVP</span><i class="cdot"></i></div>
+    <h1>Your workflow is your bot</h1>
+    <p class="lead">Build a bot in n8n, point the arena at its webhook and watch it play, turn by turn. Every decision lights up the node that made it.</p>
+    <div class="btns">
+      <a class="btn primary" href="#demo">Watch the demo</a>
+      <a class="btn" href="#start">Get started</a>
+      <a class="btn" href="https://github.com/softchris/battle-bots">View on GitHub</a>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="video" id="demo">
+    <video controls preload="metadata" playsinline poster="images/demo-poster.jpg">
+      <source src="video/demo.mp4" type="video/mp4">
+      <a href="video/demo.mp4">Download the MP4</a>
+    </video>
+    <p>Start the arena, build a bot from five nodes, then follow a few turns, including the one where it runs out of energy and how to fix it.</p>
+  </div>
+</div>
+
+<section id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="intro">The arena runs the game. Your n8n workflow makes the decisions. Each turn is one round trip: the game state goes out, one action comes back.</p>
+    <div class="grid3">
+      <div class="card"><span class="n">01</span><h3>Start the arena</h3><p>Run <code>node server.js</code>. No dependencies. The arena opens on <code>localhost:3000</code>.</p></div>
+      <div class="card"><span class="n">02</span><h3>Build your bot</h3><p>Import the starter workflow: a Webhook trigger, an IF, two Edit Fields nodes and Respond to Webhook. Activate it.</p></div>
+      <div class="card"><span class="n">03</span><h3>Battle</h3><p>Paste the production webhook URL into the arena and press Battle. The match is simulated, then replayed with your nodes lit up.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="contract">
+  <div class="wrap">
+    <h2>The contract</h2>
+    <p class="intro">Every turn, the arena POSTs the game state to your webhook. Your workflow replies with one action.</p>
+    <div class="grid2">
+      <div style="min-width:0">
+        <p class="label">Game state in</p>
+<pre>{
+  <span class="k">"turn"</span>: 12, <span class="k">"distance"</span>: 3,
+  <span class="k">"you"</span>:   { <span class="k">"hp"</span>: 64, <span class="k">"energy"</span>: 35, <span class="k">"position"</span>: 3 },
+  <span class="k">"enemy"</span>: { <span class="k">"hp"</span>: 40, <span class="k">"energy"</span>: 50,
+             <span class="k">"lastAction"</span>: "shield" },
+  <span class="k">"rules"</span>: { <span class="k">"laserRange"</span>: 5, <span class="k">"heavyRange"</span>: 1 }
+}</pre>
+      </div>
+      <div style="min-width:0">
+        <p class="label">Action out</p>
+<pre>{
+  <span class="k">"action"</span>: "laser",
+  <span class="k">"executionId"</span>: "{{ $execution.id }}"
+}</pre>
+        <p class="intro" style="margin:16px 0 0;font-size:17px">Actions: <code>advance</code>, <code>retreat</code>, <code>laser</code>, <code>heavy</code>, <code>shield</code>, <code>recharge</code>. Return <code>executionId</code> and the arena can light up the nodes that ran.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="campaign">
+  <div class="wrap">
+    <h2>The campaign</h2>
+    <p class="intro">Six enemy bots. Each one teaches a piece of workflow logic, and beating it unlocks the next.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>Enemy</th><th>What it teaches</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>Training Dummy</td><td>The webhook contract. The starter workflow already wins.</td></tr>
+          <tr><td>2</td><td>Plinker</td><td>Energy: an IF that recharges before you run dry.</td></tr>
+          <tr><td>3</td><td>Turtle</td><td>Distance checks, and when the heavy attack is worth it.</td></tr>
+          <tr><td>4</td><td>Berserker</td><td>Kiting: a Switch on distance.</td></tr>
+          <tr><td>5</td><td>The Accountant</td><td>Combining conditions on your energy and the enemy's.</td></tr>
+          <tr><td>6</td><td>The Mimic<span class="boss">BOSS</span></td><td>Unpredictability: use history, a Code node or an AI agent.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <h2>Get started</h2>
+    <p class="intro">You need Node 20 or later and an n8n instance: local, self-hosted or n8n Cloud.</p>
+    <div class="grid2">
+      <div style="min-width:0">
+<pre>git clone https://github.com/softchris/battle-bots
+cd battle-bots
+node server.js
+
+<span class="k"># optional: light up nodes in the replay</span>
+N8N_API_URL=http://localhost:5678 \
+N8N_API_KEY=&lt;your key&gt; node server.js</pre>
+      </div>
+      <ol class="steps">
+        <li><strong>Import</strong> <code>n8n/starter-bot.json</code> into n8n and activate it.</li>
+        <li><strong>Open</strong> <code>localhost:3000</code> and paste the production webhook URL (<code>/webhook/battle-bot</code>).</li>
+        <li><strong>Press Battle.</strong> Beat the Training Dummy, then edit your workflow for the next enemy.</li>
+        <li><strong>No n8n yet?</strong> Pick Built-in bot in the arena to watch the reference strategies.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <a href="https://github.com/softchris/battle-bots" style="display:flex;align-items:center;gap:12px;text-decoration:none"><img src="images/n8n-logo.svg" alt="n8n"> Battle Bots on GitHub</a>
+    <span>Single-player MVP. Multiplayer comes next.</span>
+  </div>
+</footer>
+</body>
+</html>

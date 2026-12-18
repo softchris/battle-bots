@@ -2,9 +2,11 @@
 
 Build workflows. Fight robots. Win glory.
 
+**Project page:** https://softchris.github.io/battle-bots/
+
 Your n8n workflow **is** your bot. Every turn, the arena sends your workflow the game state, and your workflow replies with one action. Fight your way through six enemy bots. Each one teaches a different piece of workflow logic. While the replay runs, the nodes that made each decision light up.
 
-![A battle in progress: the starter bot advances while its IF branch lights up in the workflow mini-map](docs/screenshot.png)
+![A battle in progress: the starter bot advances while its IF branch lights up in the workflow mini-map](docs/images/arena-screenshot.png)
 
 This is the single-player MVP. Multiplayer and a 3D arena come later, and both can reuse the engine and the replay format as they are.
 
