@@ -1,0 +1,13 @@
+{
+  "name": "n8n-battle-bots",
+  "version": "0.1.0",
+  "description": "Build workflows. Fight robots. Win glory. MVP: single-player campaign against enemy bots.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "balance": "node scripts/balance.js"
+  }
+}
