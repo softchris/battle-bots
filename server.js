@@ -18,7 +18,7 @@ import { ENEMIES, enemyById } from './src/enemies.js';
 import { PLAYERS } from './src/players.js';
 import { RULES, rulesView } from './src/engine.js';
 import { attachTrace, n8nConfig, findWorkflow, createStarter, embedCheck } from './src/n8n.js';
-import { controllerFrom, evaluate } from './public/bot-engine.js';
+import { controllerFrom, evaluate, outputsOf } from './public/bot-engine.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC = join(ROOT, 'public');
@@ -140,7 +140,7 @@ async function handleMatch(req, res) {
   replay.id = id;
   if (body.workflow) { replay.workflow = canvasGraph(body.workflow); replay.trace = { ok: true }; }
   else replay.trace = body.webhookUrl ? await attachTrace(replay, n8n).catch((e) => ({ ok: false, reason: e.message })) : { ok: false, reason: 'Built-in bot' };
-  await writeFile(join(REPLAYS, `${id}.json`), JSON.stringify(replay));
+  if (body.save !== false) await writeFile(join(REPLAYS, `${id}.json`), JSON.stringify(replay));
   send(res, 200, replay);
 }
 
@@ -148,7 +148,7 @@ async function handleMatch(req, res) {
 function canvasGraph(wf) {
   return {
     name: wf.name,
-    nodes: wf.nodes.filter((n) => !n.type.endsWith('.stickyNote')).map((n) => ({ name: n.name, type: n.type.split('.').pop(), position: n.position, disabled: !!n.disabled })),
+    nodes: wf.nodes.filter((n) => !n.type.endsWith('.stickyNote')).map((n) => ({ name: n.name, type: n.type.split('.').pop(), position: n.position, disabled: !!n.disabled, outputs: outputsOf(n) })),
     connections: Object.entries(wf.connections ?? {}).flatMap(([from, c]) => (c.main ?? []).flatMap((outs, output) => (outs ?? []).map((o) => ({ from, to: o.node, output })))),
   };
 }
@@ -192,6 +192,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, await embedCheck(n8n, (q.get('origin') ?? '').replace(/\/+$/, '')));
     }
     if (req.method === 'POST' && pathname === '/api/match') return await handleMatch(req, res);
+    if (req.method === 'GET' && pathname === '/starter-bot.json') return send(res, 200, await readFile(join(ROOT, 'n8n', 'starter-bot.json')), 'application/json; charset=utf-8');
     const replayMatch = pathname.match(/^\/api\/replays\/([a-z0-9-]{1,40})$/i);
     if (req.method === 'GET' && replayMatch) {
       try {
