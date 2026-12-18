@@ -1,18 +1,40 @@
-# n8n Battle Bots (MVP)
+# n8n Battle Bots
 
 Build workflows. Fight robots. Win glory.
 
 **Project page:** https://softchris.github.io/battle-bots/
 
-[![Watch the 46 s explainer of n8n Battle Bots](docs/images/demo-poster-play.jpg)](https://softchris.github.io/battle-bots/#demo)
+[![Watch the 58 s demo of n8n Battle Bots](docs/images/demo-poster-play.jpg)](https://softchris.github.io/battle-bots/#demo)
 
-**▶ Watch the explainer (46 s):** [on the project page](https://softchris.github.io/battle-bots/#demo) or [open the MP4](docs/video/demo.mp4).
+**▶ Watch the demo (58 s, with sound):** [on the project page](https://softchris.github.io/battle-bots/#demo) or [open the MP4](docs/video/demo.mp4).
 
-Your n8n workflow **is** your bot. Every turn, the arena sends your workflow the game state, and your workflow replies with one action. Fight your way through six enemy bots. Each one teaches a different piece of workflow logic. While the replay runs, the nodes that made each decision light up.
+Your n8n workflow **is** your bot. Every turn, the arena sends your workflow the game state, and your workflow replies with one action. Your robot then acts it out in a 3D boxing ring: it swings an axe, sprays fire, freezes its opponent or fires rockets, in front of a crowd that cheers it on. Fight your way through six enemy bots. Each one teaches a different piece of workflow logic. While the replay runs, the nodes that made each decision light up.
 
-![A battle in progress: the starter bot advances while its IF branch lights up in the workflow mini-map](docs/images/arena-screenshot.png)
+![The knockout: an uppercut from your bot sends the Mimic over the ropes](docs/images/arena-3d-knockout.jpg)
 
-This is the single-player MVP. Multiplayer and a 3D arena come later, and both can reuse the engine and the replay format as they are.
+The game is single player for now. Multiplayer comes next, and can reuse the engine and the replay format as they are.
+
+## The 3D arena
+
+The viewer opens in 3D: a boxing ring under a lighting rig, a crowd on four sides, and two robots that act out each turn of the replay. The 3D view only shows the fight. The engine decides it, so 2D and 3D always show the same match.
+
+![A rocket explodes against an energy shield in the 3D arena](docs/images/arena-3d.png)
+
+- **Ring walk.** Before turn 1, both robots walk out along the ringside, hop the ropes, raise their arms to the crowd and shadow-box. Then the bell.
+- **Weapons.** The axe swings a different way each time: an overhead chop, an uppercut, a forehand or a backhand. The flamethrower sprays fire and leaves the target burning, the frost cannon freezes it in a block of ice, the laser fires a beam, and rockets fly in an arc and explode.
+- **Shields.** An energy bubble, a glowing heat panel or a riot plate, each flashing when it stops a hit.
+- **Battle damage that stays.** Fire leaves soot and rockets leave charred scorch marks. Rocket hits and repeated axe hits knock parts off, and the parts stay on the canvas. A hurt robot limps, walks slower, smokes and spits sparks.
+- **Knockouts.** The final blow plays in slow motion with a close-up camera. The loser is thrown to the canvas, or over the ropes when it stands near them, and lies there smoking while confetti fires.
+- **The crowd.** It murmurs between turns, gets louder through a fight, jumps on big hits and goes wild on a win.
+- **Sound.** Footsteps, weapons, hits, robot groans, the crowd and the bell, all synthesised in the browser with the Web Audio API, so there are no audio files. Toggle it with **Sound** in the playback bar.
+
+Controls and fallbacks:
+
+- Drag to orbit and scroll to zoom. After a few seconds the broadcast camera takes over again.
+- **2D** in the playback bar switches to the flat lane, for slow laptops. Add `?lite` to the URL to keep 3D but turn off the glow.
+- Three.js loads from jsDelivr, so 3D needs internet when the page loads. Without it, the viewer falls back to 2D.
+
+![The 2D lane: the starter bot advances while its IF branch lights up in the workflow mini-map](docs/images/arena-screenshot.png)
 
 ## Quick start (no Docker)
 
@@ -132,7 +154,8 @@ src/players.js       reference player strategies (balance test and built-in bots
 src/arena.js         runs a match between two controllers and produces a replay
 src/n8n.js           reads executions from the n8n API to find which nodes ran
 public/index.html    replay viewer: 3D arena by default, 2D lane one click away
-public/arena3d.js    the 3D arena (Three.js from a CDN): ring, crowd, lighting rig, robots, weapon and shield effects
+public/arena3d.js    the 3D arena (Three.js from a CDN): ring, crowd, robots, weapons, shields, damage, knockouts
+public/sfx.js        the arena's sound, synthesised with the Web Audio API
 n8n/starter-bot.json starter workflow (one IF node)
 scripts/balance.js   balance simulation
 ```
@@ -140,7 +163,7 @@ scripts/balance.js   balance simulation
 ## Design decisions
 
 - **Simulate, then replay.** The whole match runs first (about 40 webhook calls, a few seconds) and is animated afterwards. Webhook latency never affects play, and every match becomes a shareable replay at `/r/<id>`.
-- **Renderer-agnostic replays.** Each turn records actions, outcomes, and the state before and after. A 3D viewer (Three.js, or anything else) can read the same JSON.
+- **Renderer-agnostic replays.** Each turn records actions, outcomes, and the state before and after. The 2D lane and the 3D arena read the same JSON, and the 3D arena works out the battle damage from it, so scrubbing to any turn shows the same scars.
 - **No custom nodes yet.** Webhook → logic → Respond to Webhook works on any n8n with nothing to install.
 
 ## Next steps
@@ -148,16 +171,6 @@ scripts/balance.js   balance simulation
 - **Multiplayer:** both controllers become webhooks. `runMatch` already takes two of them.
 - **Enemy bots as n8n workflows,** so beating a boss unlocks "open its workflow".
 - **Leaderboard and AI category.** Allow a longer `TURN_TIMEOUT_MS` for agent bots.
-
-## The 3D arena
-
-![A rocket explodes against an energy shield in the 3D arena](docs/images/arena-3d.png)
-
-The viewer opens in 3D: a boxing-style ring under a lighting rig, a crowd on four sides, and two robots that act out each turn. Each weapon has its own effect: the axe swings in a lit arc, the flamethrower sprays fire and leaves the target burning, the frost cannon fires an ice beam and freezes the target in a block of ice, the laser fires a beam, and rockets fly in an arc and explode. Shields show as an energy bubble, a glowing heat panel or a riot plate, and flash when they stop a hit.
-
-- Drag to orbit and scroll to zoom. After a few seconds the broadcast camera takes over again.
-- **2D** in the playback bar switches to the flat lane, for slow laptops. Add `?lite` to the URL to keep 3D but turn off the glow.
-- Three.js loads from jsDelivr, so 3D needs internet when the page loads. Without it, the viewer falls back to 2D.
 
 ## Security note
 
