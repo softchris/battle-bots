@@ -36,7 +36,8 @@ test('boolean and string conditions', () => {
 test('a dead end and a Code node give clear errors', () => {
   const bot = blankBot();
   delete bot.connections['Pick a move'];
-  assert.match(evaluate(bot, view(3)).error, /without choosing an action/);
+  assert.match(evaluate(bot, view(3)).error, /without reaching a move/);
+  assert.deepEqual(evaluate(bot, view(3)).path, ['Arena Trigger', 'Pick a move']);
   const code = { ...blankBot(), nodes: [newNode('trigger', 'Arena Trigger', [0, 0]), { name: 'JS', type: 'n8n-nodes-base.code', parameters: {} }], connections: { 'Arena Trigger': { main: [[{ node: 'JS', type: 'main', index: 0 }]] } } };
   assert.match(evaluate(code, view(3)).error, /Code node/);
 });
@@ -47,4 +48,27 @@ test('a canvas bot plays a full, deterministic match and records the nodes each 
   assert.equal(a.winner, 0);
   assert.deepEqual(a.turns.map((t) => t.bots[0].action), b.turns.map((t) => t.bots[0].action));
   assert.ok(a.turns[0].bots[0].nodesRun.includes('Arena Trigger'));
+});
+
+test('a plan plays its moves in order, one per turn, and loops back', async () => {
+  const { newNode } = await import('../public/bot-engine.js');
+  const t = newNode('trigger', 'Start', [0, 0]);
+  const moves = ['advance', 'advance', 'heat-shield', 'flame'].map((m, i) => { const n = newNode('set', `M${i}`, [200 * (i + 1), 0]); n.parameters.assignments.assignments[0].value = m; return n; });
+  const conn = { main: [[{ node: 'M0', type: 'main', index: 0 }]] };
+  const wf = { nodes: [t, ...moves], connections: { Start: conn, M0: { main: [[{ node: 'M1', type: 'main', index: 0 }]] }, M1: { main: [[{ node: 'M2', type: 'main', index: 0 }]] }, M2: { main: [[{ node: 'M3', type: 'main', index: 0 }]] }, M3: { main: [[{ node: 'M0', type: 'main', index: 0 }]] } } };
+  const bot = controllerFrom(wf), v = view(5);
+  const seen = [];
+  for (let i = 0; i < 6; i++) seen.push((await bot(v)).action);
+  assert.deepEqual(seen, ['advance', 'advance', 'heat-shield', 'flame', 'advance', 'advance']);
+});
+
+test('a check inside a plan picks the path without using a turn', async () => {
+  const { newNode, condition } = await import('../public/bot-engine.js');
+  const t = newNode('trigger', 'Start', [0, 0]);
+  const iff = newNode('if', 'Close?', [200, 0]); iff.parameters.conditions.conditions = [condition('distance', 'lte', 1)];
+  const axe = newNode('set', 'Axe', [400, -80]); axe.parameters.assignments.assignments[0].value = 'axe';
+  const adv = newNode('set', 'Advance', [400, 80]);
+  const wf = { nodes: [t, iff, axe, adv], connections: { Start: { main: [[{ node: 'Close?', type: 'main', index: 0 }]] }, 'Close?': { main: [[{ node: 'Axe', type: 'main', index: 0 }], [{ node: 'Advance', type: 'main', index: 0 }]] } } };
+  assert.equal(evaluate(wf, view(1)).action, 'axe');
+  assert.deepEqual(evaluate(wf, view(4)).path, ['Start', 'Close?', 'Advance']);
 });

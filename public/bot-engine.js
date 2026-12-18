@@ -86,37 +86,67 @@ function route(node, body) {
   return 0;
 }
 
-// Evaluate one turn. Returns { action, path, error }: path is the node names the turn passed through.
-export function evaluate(wf, body) {
+// One turn of the bot. A bot is a plan: each Set action node is one move and takes one turn; IF and Switch
+// nodes take no turn, they look at the state and pick a path. The turn starts at `from` (where the last
+// turn's move pointed), or at the Arena Trigger. It walks through checks until it reaches a move, which is
+// this turn's action. Where that move's arrow points is where the next turn starts; a move with no arrow
+// out, or one that leads to Respond to Webhook, starts the next turn from the beginning.
+// Returns { action, path, next, error }: path is the node names this turn passed through.
+export function evaluate(wf, body, from = null) {
   const nodes = new Map((wf.nodes ?? []).filter((n) => !n.disabled).map((n) => [n.name, n]));
   const start = [...nodes.values()].find((n) => kindOf(n) === 'trigger');
-  if (!start) return { action: null, path: [], error: 'Your bot has no Arena Trigger.' };
+  if (!start) return { action: null, path: [], next: null, error: 'Your bot has no Arena Trigger.' };
   const path = [];
-  let node = start, action = null;
+  let node = (from && nodes.get(from)) || start, restarts = node === start ? 1 : 0;
   try {
-    for (let step = 0; node && step < 60; step++) {
+    for (let step = 0; step < 60; step++) {
+      if (!node || kindOf(node) === 'respond') {
+        // the end of a path: go round again from the start, once per turn
+        if (node) path.push(node.name);
+        if (++restarts > 1 || !path.length) break;
+        node = start;
+        continue;
+      }
       path.push(node.name);
       const k = kindOf(node);
       if (k === 'code') throw new Error(`"${node.name}" is a Code node: those run in n8n. Export your bot to use it.`);
       if (k === 'set') {
         const a = (node.parameters?.assignments?.assignments ?? []).find((x) => x.name === 'action');
-        if (a) action = resolve(a.value, body);
+        const action = a ? resolve(a.value, body) : null;
+        const after = next(wf, node.name, 0);
+        const nextNode = after && nodes.get(after);
+        // a move that leads to Respond to Webhook or nowhere ends the plan: next turn starts over
+        const nextName = nextNode && kindOf(nextNode) !== 'respond' && kindOf(nextNode) !== 'trigger' ? nextNode.name : null;
+        if (nextNode && kindOf(nextNode) === 'respond') path.push(nextNode.name);
+        return action ? { action, path, next: nextName } : { action: null, path, next: nextName, error: `"${node.name}" has no move set.` };
       }
-      if (k === 'respond') break;
       const out = route(node, body);
-      if (out == null) break;
+      if (out == null) { node = null; continue; }
       node = nodes.get(next(wf, node.name, out));
     }
   } catch (err) {
-    return { action: null, path, error: err.message };
+    return { action: null, path, next: null, error: err.message };
   }
-  return action ? { action, path } : { action: null, path, error: 'The turn reached the end of your bot without choosing an action.' };
+  return { action: null, path, next: null, error: 'The turn went round your bot without reaching a move.' };
+}
+
+// Is this bot a plan (a move leads to another move or check), or does every turn start from the top?
+export function isPlan(wf) {
+  const byName = new Map((wf.nodes ?? []).map((n) => [n.name, n]));
+  return (wf.nodes ?? []).some((n) => {
+    if (kindOf(n) !== 'set') return false;
+    const to = byName.get(next(wf, n.name, 0));
+    return to && kindOf(to) !== 'respond';
+  });
 }
 
 // A match controller, as src/arena.js expects: async (view) => ({ action, nodesRun, error }).
+// It remembers where the plan is between turns, so each match needs its own controller.
 export function controllerFrom(wf) {
+  let at = null;
   return async (view) => {
-    const r = evaluate(wf, view);
+    const r = evaluate(wf, view, at);
+    at = r.next;
     return { action: r.action, nodesRun: r.path, error: r.error ?? null, ms: 0 };
   };
 }
