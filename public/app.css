@@ -123,6 +123,7 @@ body:not(.src-canvas) .alt { flex: 1; } body.src-canvas .alt { display: none; }
 .plan-editor.readonly .edge .hit { cursor: default; }
 .plan-editor .edge.on .line { stroke: var(--orange); stroke-width: 3; }
 .plan-editor .edge.sel .line { stroke: #fff; stroke-width: 3; }
+.plan-editor .temp { pointer-events: none; }
 .plan-editor .wire { fill: none; stroke: var(--orange); stroke-width: 2.5; stroke-dasharray: 5 4; }
 
 /* Inspector */

@@ -208,6 +208,18 @@ export class PlanEditor {
     const hits = () => this.wf.nodes.some((o) => o !== n && !o.type.endsWith('.stickyNote') && n.position[0] < o.position[0] + geometry(o).w + 40 && o.position[0] < n.position[0] + g.w + 40 && n.position[1] < o.position[1] + geometry(o).h + 50 && o.position[1] < n.position[1] + g.h + 50);
     for (let i = 0; i < 40 && hits(); i++) n.position[1] += 40;
   }
+  // The node at a canvas point: its box, its label underneath, and a margin around both, so drops don't have to be exact.
+  nodeAt(x, y, except = null) {
+    let best = null, bestD = Infinity;
+    for (const n of this.wf.nodes) {
+      if (n.name === except || n.type.endsWith('.stickyNote')) continue;
+      const g = geometry(n), [nx, ny] = n.position, m = 24;
+      if (x < nx - m || x > nx + g.w + m || y < ny - m || y > ny + g.h + 44) continue;
+      const d = Math.hypot(x - (nx + g.w / 2), y - (ny + g.h / 2));
+      if (d < bestD) { best = n; bestD = d; }
+    }
+    return best;
+  }
   deleteSelection() {
     if (!this.sel) return;
     if (this.sel.edge) connect(this.wf, this.sel.edge.from, this.sel.edge.output, null);
@@ -252,9 +264,9 @@ export class PlanEditor {
       } else if (drag.type === 'wire') {
         drag.moved = true;
         this.vp.querySelector('.temp').innerHTML = `<path class="wire" d="M${drag.x1},${drag.y1} L${cx},${cy}" marker-end="${this.marker}"/>`;
-        const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-node]');
+        const over = this.nodeAt(cx, cy, drag.from);
         this.vp.querySelectorAll('.node.drop').forEach((g) => g.classList.remove('drop'));
-        if (over && over.dataset.node !== drag.from) over.classList.add('drop');
+        if (over) this.vp.querySelector(`[data-node="${CSS.escape(over.name)}"]`)?.classList.add('drop');
       }
     });
     const end = (e) => {
@@ -265,11 +277,11 @@ export class PlanEditor {
       if (d.type === 'pan' && !d.moved) this.select(null);
       if (d.type === 'node' && d.moved) this.changed();
       if (d.type === 'wire' && d.moved) {
-        const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-node]');
-        const to = over && this.node(over.dataset.node);
-        if (to && to.name !== d.from) connect(this.wf, d.from, d.output, to.name); // a line to Start: next turn starts over
-        else if (!over) connect(this.wf, d.from, d.output, null);
-        this.changed();
+        // dropped on a node (or near it, its label included): connect. Dropped anywhere else: keep what was there.
+        const [ex, ey] = this.toCanvas(e.clientX, e.clientY);
+        const to = this.nodeAt(ex, ey, d.from);
+        if (to) { connect(this.wf, d.from, d.output, to.name); this.changed(); } // a line to Start: next turn starts over
+        else this.render();
       }
     };
     svg.addEventListener('pointerup', end);
