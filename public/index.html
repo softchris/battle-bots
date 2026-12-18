@@ -519,6 +519,8 @@ function play() {
   if (!replay) return;
   if (frame >= replay.turns.length) showFrame(0, false);
   playing = true; $('play').textContent = 'Pause'; $('result').classList.remove('show');
+  // from the start in 3D, the bots walk out and warm up first
+  if (frame === 0 && is3d()) { renderHud(replay.start, replay.names); timer = setTimeout(tick, arena.playIntro(replay.start, speed)); return; }
   tick();
 }
 function pause() { playing = false; clearTimeout(timer); $('play').textContent = 'Play'; }

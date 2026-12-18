@@ -8,6 +8,7 @@
 //   arena.setState(state)            // snap to a state: [{ hp, maxHp, energy, position, burn, frozen }, ...]
 //   arena.playTurn(event, speed)     // animate one turn event from the replay
 //   arena.setActive(bool)            // pause rendering while the 3D view is hidden
+//   arena.playIntro(state, speed)    // ring walk: both bots come out, hop the ropes, play to the crowd, shadow-box; returns ms
 //   Arena3D.TURN_MS                  // how long a turn takes at 1x
 
 import * as THREE from 'three';
@@ -411,8 +412,10 @@ class Robot {
 // ---------------------------------------------------------------------------------------------
 // The arena
 // ---------------------------------------------------------------------------------------------
+const INTRO = 8.4; // seconds
 export class Arena3D {
   static TURN_MS = 1900;
+  static INTRO_MS = INTRO * 1000;
 
   constructor(container) {
     this.el = container;
@@ -633,7 +636,7 @@ export class Arena3D {
   // cheer: short bursts on big moments; hype: the level of the room (buzzing in a fight, wild after a knockout)
   updateCrowd(t, dt) {
     const C = this.crowd;
-    const want = this.winner != null ? 1 : this.playing || this.fightOn ? 0.38 : 0.1;
+    const want = this.winner != null ? 1 : this.intro ? 0.5 : this.playing || this.fightOn ? 0.38 : 0.1;
     this.hype += (want - this.hype) * Math.min(1, dt * (want > this.hype ? 3 : 0.6));
     const cheer = Math.min(1, Math.max(this.cheer, this.hype));
     const up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3(), out = new THREE.Vector3();
@@ -698,6 +701,7 @@ export class Arena3D {
       for (const d of this.debris) this.scene.remove(d.mesh);
       this.debris = []; this.winner = null; this.fightOn = false; this.confetti.life.fill(0);
     }
+    this.intro = null;
     this.slowmo = null; this.cine = null; this.koT = null; this.timeScale = 1; if (this.followSpot) this.followSpot.intensity = 0; this.koTitle.style.opacity = 0; this.bars.forEach((b) => (b.style.height = 0));
     st.forEach((b, i) => {
       const R = this.robots[i];
@@ -720,6 +724,80 @@ export class Arena3D {
     const dead = st.map((b) => b.hp <= 0);
     if (scars && dead.some(Boolean)) { this.winner = dead[0] && dead[1] ? 'draw' : dead[0] ? 1 : 0; this.hype = 1; }
     this.chips.forEach((c) => (c.style.opacity = 0));
+  }
+
+  // ---- the ring walk ------------------------------------------------------------------------
+  playIntro(st, speed = 1) {
+    this.setState(st, NO_SCARS());
+    this.intro = { t: 0, speed, landed: [false, false] };
+    this.hype = 0.15;
+    return INTRO * 1000 / speed;
+  }
+
+  poseIntro(R, i, T, dt) {
+    const t = this.intro.t - i * 0.35; // the enemy comes out a beat later
+    const s = -R.facing, home = R.x, L = R.legs, Ar = R.arms;
+    const face = R.facing > 0 ? Math.PI / 2 : -Math.PI / 2;
+    let x = s * 9.3, y = -1.3, z = 5, rotY = Math.PI, walk = 0, bob = 0, crouch = 0, lean = 0, roll = 0;
+    let sh0 = -0.25, el0 = -0.4, sh1 = -0.25, el1 = -0.4, z0 = -0.15, z1 = 0.15, spine = 0.04;
+    // 1. out of the tunnel and along the ringside
+    const uw = seg(t, 0, 2.0);
+    z = 5 - 4.6 * eio(uw); walk = uw < 1 && t > 0 ? Math.sin(uw * Math.PI * 5) : 0; bob = Math.abs(walk) * 0.07;
+    sh0 = -0.25 - walk * 0.4; sh1 = -0.25 + walk * 0.4;
+    // 2. turn to the ring
+    const ut = seg(t, 2.0, 2.35);
+    rotY = Math.PI + (face + (R.facing > 0 ? 0 : TAU) - Math.PI) * eio(ut);
+    // 3. hop the ropes
+    const uc = seg(t, 2.35, 2.55), uh = seg(t, 2.55, 3.45);
+    crouch = Math.sin(uc * Math.PI * 0.5) * (1 - uh) * 0.35;
+    if (uh > 0) {
+      x = s * 9.3 + (home - s * 9.3) * uh; z = 0.4 * (1 - uh);
+      y = -1.3 + 1.3 * uh + Math.sin(uh * Math.PI) * 3.3; crouch = 0;
+      sh0 = sh1 = -2.6 * Math.sin(uh * Math.PI); el0 = el1 = -0.3;
+      L[0].hip.rotation.x = -0.9 * Math.sin(uh * Math.PI); L[1].hip.rotation.x = -0.9 * Math.sin(uh * Math.PI);
+    }
+    if (uh >= 1 && !this.intro.landed[i]) {
+      this.intro.landed[i] = true; this.cheer = Math.max(this.cheer, 0.85); this.shake = Math.max(this.shake, 0.18);
+      this.smoke.emit(30, { pos: new THREE.Vector3(home, 0.1, 0), posJitter: 0.6, dir: new THREE.Vector3(0, 0.3, 0), spread: 1, speed: [0.8, 2.2], life: [0.8, 1.4], size: [0.4, 0.7], grow: 2.5, drag: 2.5, gravity: 0.2, ramp: 'dust' });
+    }
+    const land = uh >= 1 ? Math.max(0, 1 - (t - 3.45) / 0.25) : 0;
+    crouch += land * 0.3;
+    // 4. arms up to the crowd, turned toward the cameras
+    const ua = seg(t, 3.6, 5.0);
+    if (ua > 0 && ua < 1) {
+      const k = Math.sin(ua * Math.PI);
+      sh0 = sh1 = -2.9 * Math.min(1, k * 2) + Math.sin(t * 9) * 0.25 * k; el0 = el1 = -0.2;
+      z0 = -0.45 * k; z1 = 0.45 * k; bob = Math.abs(Math.sin(t * 9)) * 0.08 * k;
+      rotY = face - R.facing * 0.55 * k + (R.facing > 0 ? 0 : TAU);
+    }
+    // 5. shadow-boxing: jabs, a hook, bobbing and weaving, light on its feet
+    const ub = seg(t, 5.0, 7.9);
+    if (ub > 0 && ub < 1) {
+      const fade = Math.min(1, ub * 6, (1 - ub) * 6), tb = t - 5.0;
+      const jab = (ph) => Math.max(0, Math.sin(tb * 7.5 + ph)) ** 3;
+      const j0 = jab(0), j1 = jab(Math.PI * 0.85 + i);
+      sh0 = -0.9 - j0 * 0.75 * fade; el0 = -1.3 + j0 * 1.25 * fade;
+      sh1 = -0.8 - j1 * 0.8 * fade; el1 = -1.4 + j1 * 1.3 * fade;
+      roll = Math.sin(tb * 3.1 + i) * 0.12 * fade; lean = 0.08 + Math.sin(tb * 2.3) * 0.05 * fade;
+      bob = Math.abs(Math.sin(tb * 7.5)) * 0.06 * fade; crouch = (0.08 + Math.max(0, Math.sin(tb * 1.7 + i)) * 0.15) * fade;
+      x = home + Math.sin(tb * 2.1 + i * 2) * 0.28 * fade * R.facing;
+      z0 = z1 = 0; spine = 0.06 + (j0 + j1) * 0.06;
+    } else if (t >= 7.9) { sh0 = -0.9; el0 = -1.3; sh1 = -0.8; el1 = -1.4; z0 = z1 = 0; spine = 0.06; x = home; }
+    R.root.position.set(x, y, z); R.root.rotation.set(0, rotY, 0);
+    R.body.position.y = bob - crouch * 0.5; R.body.rotation.set(lean, 0, roll);
+    R.torso.rotation.x = spine;
+    if (uh <= 0 || uh >= 1) {
+      L[0].hip.rotation.x = walk * 0.6 - 0.15 - crouch * 1.1; L[1].hip.rotation.x = -walk * 0.6 - 0.15 - crouch * 1.1;
+      L[0].knee.rotation.x = 0.3 + Math.max(0, walk) * 0.6 + crouch * 2; L[1].knee.rotation.x = 0.3 + Math.max(0, -walk) * 0.6 + crouch * 2;
+    } else { L[0].knee.rotation.x = L[1].knee.rotation.x = 1.2 * Math.sin(uh * Math.PI); }
+    Ar[0].shoulder.rotation.set(sh0, 0, z0); Ar[0].elbow.rotation.x = el0;
+    Ar[1].shoulder.rotation.set(sh1, 0, z1); Ar[1].elbow.rotation.x = el1;
+    R.neck.rotation.set(-spine * 0.5, 0, 0);
+    for (const m of R.flashMats) m.emissive.setRGB(0, 0, 0);
+    R.iceShell.visible = false;
+    R.coreMat.emissiveIntensity = (2.5 + Math.sin(T * 3) * 0.5) * 2.4;
+    R.root.updateMatrixWorld(true);
+    this.damageFx(R, dt, this.now, 0);
   }
 
   // ---- one turn ----------------------------------------------------------------------------
@@ -1029,7 +1107,12 @@ export class Arena3D {
       if (this.turnT > Arena3D.TURN_MS / 1000 && !this.events.length) this.playing = false;
       if (this.turnT > 1.6) this.chips.forEach((c) => (c.style.opacity = 0));
     }
-    for (const R of this.robots) this.poseRobot(R, T, dt, now);
+    if (this.intro) {
+      this.intro.t += dt * this.intro.speed;
+      if (this.intro.t >= INTRO) { this.intro = null; for (const R of this.robots) { R.root.position.set(R.x, 0, 0); R.root.rotation.set(0, R.facing > 0 ? Math.PI / 2 : -Math.PI / 2, 0); } }
+    }
+    if (this.intro) this.robots.forEach((R, i) => this.poseIntro(R, i, T, dt));
+    else for (const R of this.robots) this.poseRobot(R, T, dt, now);
     this.updateTransients(now, dt);
     this.updateDebris(dt);
     this.updateCrowd(this.realT, realDt);
@@ -1064,6 +1147,13 @@ export class Arena3D {
       this.camera.position.lerp(want, u < 0.1 ? 0.25 : 0.07);
       this.controls.target.lerp(com.clone().setY(Math.max(0.4, com.y)), 0.12);
       const fs = this.followSpot; fs.position.set(com.x * 0.6, 12, 3); fs.target.position.copy(com); fs.intensity += ((F?.off ? (F.landed ? 140 : 70) : 0) - fs.intensity) * 0.05;
+    } else if (this.intro && idle) {
+      // wide on the walk-out, in close for the warm-up, back to the fight framing at the bell
+      const t = this.intro.t, a = -0.28 + 0.28 * eio(clamp01(t / 5));
+      const pushIn = eio(seg(t, 4.6, 6.0)) * (1 - eio(seg(t, 7.4, INTRO)));
+      const rad = 19.5 - 3 * eio(clamp01(t / 4.5)) - 4.6 * pushIn;
+      this.camera.position.lerp(new THREE.Vector3(Math.sin(a) * rad, 8 - 1.6 * eio(clamp01(t / 4.5)) - 2.4 * pushIn, Math.cos(a) * rad), 0.05);
+      this.controls.target.lerp(new THREE.Vector3(0, 1.2 + 0.7 * clamp01(t / 4), t < 2 ? 1.5 : 0), 0.05);
     } else if (idle) {
       const a = Math.sin(T * 0.12) * 0.22;
       const mid = (this.robots[0].x + this.robots[1].x) / 2;
