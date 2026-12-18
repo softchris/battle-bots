@@ -385,15 +385,18 @@ function placeBots(st) {
 const LABEL = { advance: 'ADVANCE', retreat: 'RETREAT', recharge: 'RECHARGE', idle: '\u2026', axe: 'AXE', flame: 'FLAMETHROWER', frost: 'FROST', laser: 'LASER', rocket: 'ROCKET', 'energy-shield': 'ENERGY SHIELD', 'heat-shield': 'HEAT SHIELD', 'kinetic-shield': 'KINETIC SHIELD' };
 
 // ---------- 3D arena (loaded on demand) ----------
-let view = store.get('view', '3d'), arena = null, arenaLoading = null;
+let view = store.get('view', '3d'), arena = null, arenaLoading = null, arenaMod = null;
+// the battle damage each bot carries at turn k (soot, scorch, parts knocked off), for the 3D arena
+const scarsAt = (k) => (arenaMod && replay ? arenaMod.scarsFrom(replay.turns, k) : undefined);
 const is3d = () => view === '3d' && arena;
 function ensureArena() {
   if (arena || arenaLoading) return arenaLoading;
   arenaLoading = import('./arena3d.js').then((m) => {
     $('stage3d').innerHTML = '';
+    arenaMod = m;
     arena = new m.Arena3D($('stage3d'));
-    if (replay) arena.setState(stateAt(frame));
-    else arena.setState([{ hp: 100, energy: 50, position: 1, burn: 0, frozen: 0 }, { hp: 100, energy: 50, position: 8, burn: 0, frozen: 0 }]);
+    if (replay) { arena.setState(replay.start); arena.setState(stateAt(frame), scarsAt(frame)); }
+    else arena.setState([{ hp: 100, energy: 50, position: 1, burn: 0, frozen: 0 }, { hp: 100, energy: 50, position: 8, burn: 0, frozen: 0 }], m.NO_SCARS());
     return arena;
   }).catch((err) => { console.error(err); $('stage3d').innerHTML = '<div class="loading">The 3D arena couldn\u2019t load (it needs WebGL and the Three.js CDN). Showing 2D.</div>'; setView('2d'); });
   return arenaLoading;
@@ -416,7 +419,7 @@ function showFrame(k, animate) {
   const ev = k > 0 ? replay.turns[k - 1] : null;
   if (is3d()) {
     if (animate && ev) { arena.playTurn(ev, speed); setTimeout(() => { renderHud(st, replay.names); }, 1300 / speed); }
-    else { arena.setState(st); renderHud(st, replay.names); }
+    else { if (k === 0) arena.setState(replay.start); arena.setState(st, scarsAt(k)); renderHud(st, replay.names); }
   } else if (animate && ev) animateTurn(ev, st);
   else {
     renderHud(st, replay.names); placeBots(st);
@@ -425,7 +428,9 @@ function showFrame(k, animate) {
     if (k === replay.turns.length) markKo(st);
   }
   highlightWorkflow(ev); highlightLog(k);
-  if (k === replay.turns.length && animate) setTimeout(showResult, (is3d() ? 2000 : 900) / speed);
+  // in 3D a knockout plays in slow motion, so the result card waits for it
+  const ko = ev && ev.bots.some((b) => b.after.hp <= 0);
+  if (k === replay.turns.length && animate) setTimeout(showResult, (is3d() ? (ko ? 6500 : 2000) : 900) / speed);
 }
 
 function showCallouts(ev) {
