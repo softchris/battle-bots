@@ -203,6 +203,7 @@
         <input type="range" id="scrub" min="0" max="0" value="0">
         <button class="ghost sp" id="speed">1x</button>
         <button class="ghost" id="view" title="Switch between the 3D arena and the 2D lane">2D</button>
+        <button class="ghost" id="sound" title="Turn the arena sound on or off">Sound on</button>
         <button class="ghost" id="share" title="Copy replay link">Share</button>
       </div>
       <div class="result" id="result"></div>
@@ -385,7 +386,7 @@ function placeBots(st) {
 const LABEL = { advance: 'ADVANCE', retreat: 'RETREAT', recharge: 'RECHARGE', idle: '\u2026', axe: 'AXE', flame: 'FLAMETHROWER', frost: 'FROST', laser: 'LASER', rocket: 'ROCKET', 'energy-shield': 'ENERGY SHIELD', 'heat-shield': 'HEAT SHIELD', 'kinetic-shield': 'KINETIC SHIELD' };
 
 // ---------- 3D arena (loaded on demand) ----------
-let view = store.get('view', '3d'), arena = null, arenaLoading = null, arenaMod = null;
+let view = store.get('view', '3d'), arena = null, arenaLoading = null, arenaMod = null, soundOn = store.get('sound', true);
 // the battle damage each bot carries at turn k (soot, scorch, parts knocked off), for the 3D arena
 const scarsAt = (k) => (arenaMod && replay ? arenaMod.scarsFrom(replay.turns, k) : undefined);
 const is3d = () => view === '3d' && arena;
@@ -395,6 +396,7 @@ function ensureArena() {
     $('stage3d').innerHTML = '';
     arenaMod = m;
     arena = new m.Arena3D($('stage3d'));
+    arena.setSound(soundOn);
     if (replay) { arena.setState(replay.start); arena.setState(stateAt(frame), scarsAt(frame)); }
     else arena.setState([{ hp: 100, energy: 50, position: 1, burn: 0, frozen: 0 }, { hp: 100, energy: 50, position: 8, burn: 0, frozen: 0 }], m.NO_SCARS());
     return arena;
@@ -519,6 +521,8 @@ function play() {
   if (!replay) return;
   if (frame >= replay.turns.length) showFrame(0, false);
   playing = true; $('play').textContent = 'Pause'; $('result').classList.remove('show');
+  // from the start in 3D, the bots walk out and warm up first
+  if (frame === 0 && is3d()) { renderHud(replay.start, replay.names); timer = setTimeout(tick, arena.playIntro(replay.start, speed)); return; }
   tick();
 }
 function pause() { playing = false; clearTimeout(timer); $('play').textContent = 'Play'; }
@@ -650,6 +654,11 @@ $('share').onclick = async () => {
   setTimeout(() => ($('share').textContent = 'Share'), 2000);
 };
 $('view').onclick = () => setView(view === '3d' ? '2d' : '3d');
+// sound: browsers allow it only after a click or key press, so the first one unlocks it
+const showSound = () => ($('sound').textContent = soundOn ? 'Sound on' : 'Sound off');
+showSound();
+$('sound').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); if (arena) { arena.setSound(soundOn); arena.sfx.unlock(); } };
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => arena?.sfx.unlock());
 $('unlockAll').onclick = () => { unlockAll = !unlockAll; store.set('unlockAll', unlockAll); renderEnemies(); };
 document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
