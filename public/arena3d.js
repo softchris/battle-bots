@@ -7,7 +7,8 @@
 //   arena.setNames([player, enemy])
 //   arena.setState(state)            // snap to a state: [{ hp, maxHp, energy, position, burn, frozen }, ...]
 //   arena.playTurn(event, speed)     // animate one turn event from the replay
-//   arena.setActive(bool)            // pause rendering while the 3D view is hidden
+//   arena.setActive(bool)            // pause rendering (and sound) while the 3D view is hidden
+//   arena.setSound(bool)             // sound on or off; arena.sfx.unlock() after a click or key press
 //   arena.playIntro(state, speed)    // ring walk: both bots come out, hop the ropes, play to the crowd, shadow-box; returns ms
 //   Arena3D.TURN_MS                  // how long a turn takes at 1x
 
@@ -19,6 +20,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Sfx } from './sfx.js';
 
 const TAU = Math.PI * 2;
 const RING = 7; // half-size of the ring, ropes at the edge
@@ -456,6 +458,7 @@ export class Arena3D {
     this.events = []; // timed callbacks for the turn being played
     this.shake = 0; this.cheer = 0; this.hype = 0; this.focus = 0; this.attacking = false;
     this.timeScale = 1; this.slowmo = null; this.cine = null; this.debris = []; this.realT = 0; this.winner = null;
+    this.sfx = new Sfx(); this.soundOn = true;
 
     // bloom: glows, flames and beams bleed light
     this.composer = new EffectComposer(r);
@@ -491,7 +494,11 @@ export class Arena3D {
   // Run the arena forward by a number of seconds in fixed steps, then draw once.
   advance(seconds) { const n = Math.max(1, Math.round(seconds * 60)); for (let k = 0; k < n; k++) this.frame(1 / 60, k < n - 1); }
 
-  setActive(on) { this.active = on; if (on) { this.clock.getDelta(); this.resize(); } }
+  setActive(on) { this.active = on; this.sfx.setEnabled(on && this.soundOn); if (on) { this.clock.getDelta(); this.resize(); } }
+  setSound(on) { this.soundOn = on; this.sfx.setEnabled(on && this.active); }
+  // a sound, panned to where it happens
+  snd(name, o = {}, at) { const x = at?.x ?? at ?? 0; this.sfx.play(name, { pan: x / 9, ...o }); }
+  voice(R) { return this.robots.indexOf(R); }
   setNames() {}
 
   resize() {
@@ -732,7 +739,7 @@ export class Arena3D {
   playIntro(st, speed = 1) {
     this.setState(st, NO_SCARS());
     this.intro = { t: 0, speed, landed: [false, false] };
-    this.hype = 0.15;
+    this.hype = 0.15; this.robots.forEach((R) => (R.introStep = -1));
     return INTRO * 1000 / speed;
   }
 
@@ -745,6 +752,7 @@ export class Arena3D {
     // 1. out of the tunnel and along the ringside
     const uw = seg(t, 0, 2.0);
     z = 5 - 4.6 * eio(uw); walk = uw < 1 && t > 0 ? Math.sin(uw * Math.PI * 5) : 0; bob = Math.abs(walk) * 0.07;
+    const sn = uw < 1 && t > 0 ? Math.floor(uw * 5) : -1; if (sn >= 0 && sn !== R.introStep) { R.introStep = sn; this.snd('step', { gap: 0.05 }, x); }
     sh0 = -0.25 - walk * 0.4; sh1 = -0.25 + walk * 0.4;
     // 2. turn to the ring
     const ut = seg(t, 2.0, 2.35);
@@ -760,6 +768,7 @@ export class Arena3D {
     }
     if (uh >= 1 && !this.intro.landed[i]) {
       this.intro.landed[i] = true; this.cheer = Math.max(this.cheer, 0.85); this.shake = Math.max(this.shake, 0.18);
+      this.snd('thud', { big: 0.7, gap: 0 }, home); if (i === 1) this.sfx.play('roar', { big: 0.7 });
       this.smoke.emit(30, { pos: new THREE.Vector3(home, 0.1, 0), posJitter: 0.6, dir: new THREE.Vector3(0, 0.3, 0), spread: 1, speed: [0.8, 2.2], life: [0.8, 1.4], size: [0.4, 0.7], grow: 2.5, drag: 2.5, gravity: 0.2, ramp: 'dust' });
     }
     const land = uh >= 1 ? Math.max(0, 1 - (t - 3.45) / 0.25) : 0;
@@ -824,7 +833,7 @@ export class Arena3D {
       }
       // shields go up early and stay through the attacks
       const sh = { 'energy-shield': 'energy', 'heat-shield': 'heat', 'kinetic-shield': 'kinetic' }[b.action];
-      if (sh) at(0.35, () => (me.shield = { kind: sh, t0: this.turnT, until: 1.55 }));
+      if (sh) at(0.35, () => { me.shield = { kind: sh, t0: this.turnT, until: 1.55 }; this.snd('shield', { kind: sh }, me.x); });
       if (b.action === 'recharge') at(0.45, () => this.recharge(me));
       // attacks
       const wpn = WEAPON_OF[b.action];
@@ -842,13 +851,13 @@ export class Arena3D {
         if (wpn === 'axe') at(0.92, land);
         if (wpn === 'laser') { at(0.85, () => this.laser(me, them, outcome)); at(0.88, land); }
         if (wpn === 'frost') { at(0.82, () => this.frostBeam(me, them, outcome)); at(1.02, land); }
-        if (wpn === 'flame') { at(0.8, () => (me.flaming = { until: 1.4, outcome })); at(0.98, land); }
+        if (wpn === 'flame') { at(0.8, () => { me.flaming = { until: 1.4, outcome }; this.snd('flame', { dur: 0.6 / speed }, me.x); }); at(0.98, land); }
         if (wpn === 'rocket') { at(0.8, () => this.rocket(me, them, outcome)); if (outcome !== 'too-close') at(1.22, land); else at(0.95, () => this.float(me.headWorld(), 'TOO CLOSE', '#ffffff', true)); }
         if (outcome === 'out-of-range') at(1.0, () => this.float(me.headWorld(), 'MISS', 'rgba(255,255,255,.75)', true));
       }
       // statuses at the end of the turn
       if (b.burnTaken) at(1.38, () => {
-        me.burning = true; this.burst(me.chestWorld(), 'fire', 40, 3); this.float(me.headWorld(), `-${b.burnTaken} BURN`, '#ffb070'); this.hurt(me, 0.4);
+        me.burning = true; this.snd('sizzle', {}, me.x); this.burst(me.chestWorld(), 'fire', 40, 3); this.float(me.headWorld(), `-${b.burnTaken} BURN`, '#ffb070'); this.hurt(me, 0.4);
         me.hp = b.after.hp; this.scarUp(me, scarsNext[i], 'burn');
         if (koSide[i] && !me.fall) this.knockout(me, them, 'burn');
       });
@@ -880,6 +889,7 @@ export class Arena3D {
     this.debris.push({ mesh: piece, vel: new THREE.Vector3(dir * rand(1.5, 4) * power, rand(3, 6) * power, rand(-2, 2)), spin: new THREE.Vector3(rand(-12, 12), rand(-12, 12), rand(-12, 12)), rest: false });
     this.burst(wp, 'spark', 40, 7, { gravity: -9, drag: 0.6, size: [0.035, 0.07] });
     this.light(wp, 0xffc080, 30, 200);
+    this.snd('clink', {}, wp.x);
   }
 
   // the final blow: slow motion, a cinematic camera, then the bot goes down (or over the ropes)
@@ -888,6 +898,7 @@ export class Arena3D {
     R.burning = false; R.frozen = false; R.shield = null; R.anim = null;
     this.startFall(R, dir, false, cause === 'none' || cause === 'burn' ? 0.45 : cause === 'rocket' ? 1.15 : 1, cause === 'axe' && A.axeStyle === 'uppercut');
     this.slowmo = { t0: this.realT, R };
+    this.snd('groan', { voice: this.voice(R), ko: true, gap: 0 }, R.x); this.sfx.play('roar', { big: 1 });
     if (!this.followSpot) { this.followSpot = new THREE.SpotLight(0xfff1dc, 0, 30, 0.32, 0.6, 1.2); this.scene.add(this.followSpot, this.followSpot.target); }
     this.cine = { R, A, t0: this.realT };
     this.shake = Math.max(this.shake, 0.6);
@@ -949,6 +960,8 @@ export class Arena3D {
     const wave = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.6, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
     wave.rotation.x = -Math.PI / 2; wave.position.copy(at); this.scene.add(wave); this.transients.push({ mesh: wave, t0: this.now, life: 600, grow: 6, fade: true });
     this.shake = Math.max(this.shake, final ? 0.8 : 0.5);
+    this.snd('thud', { big: final ? 1.2 : 0.8, gap: 0.1 }, R.fall.p.x);
+    if (final) this.sfx.play('roar', { big: 1.2 });
     if (final) { this.cheer = 1; this.koT = this.realT; if (this.winner != null && this.winner !== 'draw') this.confettiBurst(this.winner); }
   }
 
@@ -970,9 +983,13 @@ export class Arena3D {
   puff(pos, ramp, n) { this.smoke.emit(n, { pos, ramp, speed: [0.4, 1.4], spread: 1, dir: new THREE.Vector3(0, 1, 0), life: [0.8, 1.6], size: [0.5, 0.9], grow: 3, drag: 1.2, gravity: 0.6, posJitter: 0.3 }); }
   light(pos, color, intensity, life) { const L = new THREE.PointLight(color, intensity * 0.6, 9, 2); L.position.copy(pos); this.scene.add(L); this.transients.push({ mesh: L, t0: this.now, life: life / this.turnSpeed, light: intensity }); }
 
-  hurt(R, k) { R.hurtT = this.now; R.hurtK = k; if (!k || k < 0.6) R.hitStyle = null; }
+  hurt(R, k) {
+    R.hurtT = this.now; R.hurtK = k; if (!k || k < 0.6) R.hitStyle = null;
+    this.snd('groan', { voice: this.voice(R), hard: k, gap: 0.25 }, R.x);
+  }
 
   recharge(R) {
+    this.snd('recharge', {}, R.x);
     for (let k = 0; k < 3; k++) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.035, 8, 48), new THREE.MeshBasicMaterial({ color: 0x5fb0ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
       ring.rotation.x = Math.PI / 2; ring.position.set(R.x, 0.1, 0); this.scene.add(ring);
@@ -983,6 +1000,7 @@ export class Arena3D {
   }
 
   laser(A, B, outcome) {
+    this.snd('laser', {}, A.x);
     const from = A.muzzleWorld(), to = B.chestWorld();
     if (outcome === 'out-of-range') to.copy(from).add(new THREE.Vector3(A.facing * 7.5, -0.2, 0));
     if (outcome === 'blocked') to.x -= A.facing * 1.1;
@@ -998,6 +1016,7 @@ export class Arena3D {
   }
 
   frostBeam(A, B, outcome) {
+    this.snd('frost', {}, A.x);
     const from = A.muzzleWorld(), to = B.chestWorld();
     if (outcome === 'out-of-range') to.copy(from).add(new THREE.Vector3(A.facing * 5.5, -0.3, 0));
     if (outcome === 'blocked') to.x -= A.facing * 1.0;
@@ -1019,7 +1038,8 @@ export class Arena3D {
     const from = A.muzzleWorld(), to = B.chestWorld();
     if (outcome === 'blocked') to.x -= A.facing * 1.2;
     if (outcome === 'out-of-range') to.set(from.x + A.facing * 12, -1, 0);
-    if (outcome === 'too-close') { this.puff(from, 'smoke', 30); this.burst(from, 'spark', 20, 3); return; }
+    if (outcome === 'too-close') { this.puff(from, 'smoke', 30); this.burst(from, 'spark', 20, 3); this.snd('zap', {}, A.x); return; }
+    this.snd('launch', {}, A.x);
     const m = new THREE.Group();
     const body = cyl(0.07, 0.07, 0.5, metal(0xd9dde3, 0.3, 0.8), 12); body.rotation.z = Math.PI / 2; m.add(body);
     const nose = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.18, 12), metal(0xff4a2a, 0.4, 0.5)); nose.rotation.z = -Math.PI / 2; nose.position.x = 0.34; m.add(nose);
@@ -1033,6 +1053,7 @@ export class Arena3D {
   }
 
   explode(pos, big) {
+    this.snd('boom', { big: big ? 1 : 0.6, gap: 0.05 }, pos.x);
     this.burst(pos, 'fire', big ? 150 : 80, big ? 6 : 4.5, { size: [0.25, 0.55], grow: 2.4, life: [0.3, 0.75], drag: 3 });
     this.burst(pos, 'spark', big ? 70 : 30, 9, { size: [0.035, 0.08], life: [0.3, 0.7], gravity: -9, drag: 0.8 });
     this.puff(pos, 'smoke', big ? 80 : 40);
@@ -1057,22 +1078,24 @@ export class Arena3D {
       if (wpn === 'rocket') this.explode(shieldAt.clone().add(new THREE.Vector3(-A.facing * 0.4, 0, 0)), false);
       if (wpn === 'frost' && shieldKind === 'heat') this.puff(shieldAt, 'steam', 30);
       this.light(shieldAt, shieldKind === 'heat' ? 0xff8a3a : 0x6ab8ff, 40, 300);
+      this.snd('block', { kind: shieldKind }, B.x);
       this.float(B.headWorld(), 'BLOCKED', shieldKind === 'heat' ? '#ffb070' : '#8fd0ff', true);
       this.shake = Math.max(this.shake, 0.08);
       return;
     }
     const halved = outcome === 'halved';
-    if (halved) { if (B.shield) B.shield.hitT = this.now; this.burst(shieldAt, 'spark', 45, 8, { dir: new THREE.Vector3(-A.facing, 0.5, 0), spread: 0.8, gravity: -9, drag: 0.6 }); this.light(shieldAt, 0xdfe8ff, 30, 220); }
+    if (halved) { this.snd('block', { kind: 'kinetic' }, B.x); if (B.shield) B.shield.hitT = this.now; this.burst(shieldAt, 'spark', 45, 8, { dir: new THREE.Vector3(-A.facing, 0.5, 0), spread: 0.8, gravity: -9, drag: 0.6 }); this.light(shieldAt, 0xdfe8ff, 30, 220); }
     B.hitStyle = null;
     // the hit itself, by weapon
     if (wpn === 'axe') {
       const st = A.axeStyle, d = st === 'uppercut' ? new THREE.Vector3(A.facing * 0.5, 1.3, 0) : st === 'forehand' ? new THREE.Vector3(A.facing * 0.7, 0.3, -1) : st === 'backhand' ? new THREE.Vector3(A.facing * 0.7, 0.3, 1) : new THREE.Vector3(A.facing, 0.6, 0);
+      this.snd('clang', { gain: halved ? 0.6 : 1 }, B.x);
       this.burst(hit, 'spark', 60, 9, { dir: d, spread: 0.8, gravity: -9, drag: 0.6, size: [0.035, 0.08] }); this.light(hit, 0xffd8a0, 45, 220); this.shake = Math.max(this.shake, halved ? 0.2 : 0.35);
       B.hitStyle = st;
     }
-    if (wpn === 'laser') { this.burst(hit, 'spark', 45, 6); this.burst(hit, 'energy', 30, 3); this.light(hit, A.palette.accent, 70, 220); this.shake = Math.max(this.shake, 0.1); }
+    if (wpn === 'laser') { this.snd('zap', {}, B.x); this.burst(hit, 'spark', 45, 6); this.burst(hit, 'energy', 30, 3); this.light(hit, A.palette.accent, 70, 220); this.shake = Math.max(this.shake, 0.1); }
     if (wpn === 'frost') { this.iceBurst(hit, A.facing); }
-    if (wpn === 'flame') { B.burning = true; }
+    if (wpn === 'flame') { B.burning = true; this.snd('sizzle', {}, B.x); }
     if (wpn === 'rocket') { this.explode(hit, true); }
     this.hurt(B, halved ? 0.5 : 1);
     this.float(B.headWorld(), `-${dmg}${halved ? ' HALVED' : ''}`, '#ff5f7e');
@@ -1080,6 +1103,7 @@ export class Arena3D {
   }
 
   iceBurst(pos, facing) {
+    this.snd('shatter', {}, pos.x);
     const mat = new THREE.MeshPhysicalMaterial({ color: 0xc7f0ff, roughness: 0.05, transmission: 0.5, thickness: 0.4, transparent: true, emissive: 0x3aa0d0, emissiveIntensity: 0.6 });
     for (let k = 0; k < 14; k++) {
       const shard = new THREE.Mesh(new THREE.OctahedronGeometry(rand(0.06, 0.16), 0), mat);
@@ -1116,7 +1140,8 @@ export class Arena3D {
       if (this.turnT > 1.6) this.chips.forEach((c) => (c.style.opacity = 0));
     }
     if (this.intro) {
-      this.intro.t += dt * this.intro.speed;
+      const was = this.intro.t; this.intro.t += dt * this.intro.speed;
+      if (was < INTRO - 0.6 && this.intro.t >= INTRO - 0.6) this.sfx.play('bell');
       if (this.intro.t >= INTRO) { this.intro = null; for (const R of this.robots) { R.root.position.set(R.x, 0, 0); R.root.rotation.set(0, R.facing > 0 ? Math.PI / 2 : -Math.PI / 2, 0); } }
     }
     if (this.intro) this.robots.forEach((R, i) => this.poseIntro(R, i, T, dt));
@@ -1125,6 +1150,7 @@ export class Arena3D {
     this.updateDebris(dt);
     this.updateCrowd(this.realT, realDt);
     this.fx.update(dt); this.smoke.update(dt); this.confetti.update(realDt);
+    if (!skipRender) { this.sfx.crowd(Math.min(1, Math.max(this.cheer, this.hype))); this.sfx.setSlow(this.timeScale < 1 ? 1 - this.timeScale : 0); }
     // letterbox and title while the knockout plays
     const cineK = this.cine ? clamp01((this.realT - this.cine.t0) / 0.35) * (this.koT ? 1 - clamp01((this.realT - this.koT - 2.2) / 0.8) : 1) : 0;
     for (const b of this.bars) b.style.height = (cineK * 9).toFixed(2) + '%';
@@ -1197,8 +1223,10 @@ export class Arena3D {
     if (a?.kind === 'walk') {
       const u = seg(tt, a.t0, a.t0 + 0.4 * (1 + limp * 1.1)); x = a.from + (a.to - a.from) * eio(u); if (u >= 1) { R.x = a.to; R.anim = null; }
       walk = Math.sin(u * Math.PI * 2) * (u < 1 ? 1 : 0); bob += Math.abs(walk) * 0.06 - Math.max(0, -walk) * limp * 0.12;
+      const stepN = Math.floor(u * 2 + 0.25); if (u < 1 && stepN !== a.stepN) { a.stepN = stepN; this.snd('step', { heavy: 1 + limp * 0.4, gap: 0.08 }, x); }
     }
     if (a?.kind === 'bump') { const u = seg(tt, a.t0, a.t0 + 0.35); x = R.x + Math.sin(u * Math.PI) * 0.2 * R.facing; if (u >= 1) R.anim = null; }
+    if (a?.kind === 'struggle' && !a.heard) { a.heard = true; this.snd('creak', {}, R.x); }
     if (a?.kind === 'struggle') { const u = seg(tt, a.t0, a.t0 + 0.6); x = R.x + Math.sin(u * 40) * 0.05 * (1 - u); if (u >= 1) R.anim = null; }
     if (a?.kind === 'attack') {
       const u = tt - a.t0;
@@ -1374,6 +1402,7 @@ export class Arena3D {
   }
 
   axeTrail(R, style) {
+    this.snd('whoosh', { big: style === 'uppercut' ? 1.3 : 1 }, R.x);
     const pts = [];
     for (let k = 0; k <= 16; k++) {
       const u = k / 16;
