@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Your battle bot\nEvery turn the arena POSTs the game state to **Arena Trigger**. Reply with one action:\n`advance` `retreat` `laser` `heavy` `shield` `recharge`\n\nThe state is in `$json.body`: `distance`, `you.hp`, `you.energy`, `enemy.lastAction`, `enemy.history`...\n\nThis starter beats the Training Dummy. To beat the Plinker, think about what happens when you run out of energy.\n\n**Keep `executionId` in the reply**: the arena uses it to light up the nodes that ran.",
+        "content": "## Your battle bot\nEvery turn the arena POSTs the game state to **Arena Trigger**. Reply with one action:\n`advance` `retreat` `recharge`, a weapon (`axe` `flame` `frost` `laser` `rocket`) or a shield (`energy-shield` `heat-shield` `kinetic-shield`)\n\nThe state is in `$json.body`: `distance`, `you.hp`, `you.energy`, `enemy.lastAction`, `enemy.history`...\n\nThis starter beats the Training Dummy. To beat the Plinker, think about what happens when you run out of energy.\n\n**Keep `executionId` in the reply**: the arena uses it to light up the nodes that ran.",
         "height": 340,
         "width": 420
       },

@@ -46,9 +46,15 @@ The arena POSTs this to your webhook every turn:
 ```json
 {
   "turn": 12, "maxTurns": 40, "distance": 3,
-  "you":   { "hp": 64, "maxHp": 100, "energy": 35, "position": 3, "lastAction": "laser", "history": ["..."] },
-  "enemy": { "hp": 40, "maxHp": 120, "energy": 50, "position": 6, "lastAction": "shield", "history": ["advance", "shield", "shield"] },
-  "rules": { "laneLength": 10, "laserRange": 5, "heavyRange": 1, "costs": { "advance": 5, "laser": 15, "...": 0 } }
+  "you":   { "hp": 64, "maxHp": 100, "energy": 35, "position": 3, "burning": 0, "frozen": false, "lastAction": "laser", "history": ["..."] },
+  "enemy": { "hp": 40, "maxHp": 120, "energy": 50, "position": 6, "burning": 2, "frozen": false, "lastAction": "energy-shield", "history": ["..."] },
+  "rules": {
+    "laneLength": 10, "laserRange": 5, "heavyRange": 1,
+    "costs": { "advance": 5, "axe": 25, "flame": 18, "frost": 15, "laser": 15, "rocket": 30, "energy-shield": 10, "...": 0 },
+    "weapons": { "rocket": { "type": "explosive", "minRange": 3, "range": 8, "damage": [22, 28] }, "...": {} },
+    "shields": { "energy-shield": { "energy": "blocked", "explosive": "blocked" }, "...": {} },
+    "burn": { "turns": 2, "damage": 6 }
+  }
 }
 ```
 
@@ -66,15 +72,23 @@ Your bot replies (via Respond to Webhook):
 - Both bots choose one action at the same time. **Movement resolves first, then attacks** check their range.
 - Each bot starts with 100 HP and 50 energy (max 100), and regains 5 energy every turn. Some enemies have tougher stats.
 - An unaffordable, invalid or missing action counts as standing still.
+- Each weapon has a damage type. Each shield stops or halves some types, and none stops them all.
 - The match ends on a knockout, or after 40 turns. On time, the higher HP *percentage* wins.
 
 | Action | Energy | Effect |
 |---|---:|---|
 | `advance` / `retreat` | 5 | Move 1 space. Bots can't pass each other. |
-| `laser` | 15 | 13–17 damage, range ≤ 5, blocked by shield |
-| `heavy` | 30 | 27–33 damage, range ≤ 1, breaks shield |
-| `shield` | 10 | Blocks lasers this turn |
 | `recharge` | 0 | +25 energy |
+| `axe` | 25 | Melee: 26–32 damage at range ≤ 1 |
+| `flame` | 18 | Fire: 9–13 damage at range ≤ 2, then the target burns for 2 turns (6 a turn) |
+| `frost` | 15 | Ice: 8–12 damage at range ≤ 4, and the target is frozen: its next move fails |
+| `laser` | 15 | Energy: 13–17 damage at range ≤ 5 |
+| `rocket` | 30 | Explosive: 22–28 damage at range 3 to 8 (too close below 3) |
+| `energy-shield` | 10 | Blocks lasers and rockets |
+| `heat-shield` | 8 | Blocks flame and frost, and puts out a fire on you |
+| `kinetic-shield` | 10 | Halves the axe and rockets |
+
+Older names still work: `heavy` is the axe and `shield` is the energy shield, so existing workflows keep running.
 
 Damage rolls are seeded, so the same seed with the same bots always replays the same fight.
 
@@ -84,9 +98,9 @@ Damage rolls are seeded, so the same seed with the same bots always replays the 
 |---|---|---|
 | 1 | Training Dummy | The webhook contract. The starter workflow already wins. |
 | 2 | Plinker | Energy. Plinker runs the same logic as your starter bot, so you're beating yourself. |
-| 3 | Turtle | Distance checks, and when a heavy attack is worth it |
-| 4 | Berserker | Kiting with a Switch on distance |
-| 5 | The Accountant | Combining conditions on your energy and the enemy's |
+| 3 | Turtle | Picking the right weapon: its energy shield stops lasers and rockets, nothing else |
+| 4 | Berserker | Keeping your distance: a Switch on distance, retreat, and frost to stop it advancing |
+| 5 | The Accountant | Combining conditions: your energy, theirs, and the weapon they used last |
 | 6 | The Mimic (boss) | Unpredictability: use history, a Code node or an AI agent |
 
 ## Balance testing
@@ -117,7 +131,8 @@ src/lookahead.js     the Mimic's brain: one-turn lookahead against a model of yo
 src/players.js       reference player strategies (balance test and built-in bots)
 src/arena.js         runs a match between two controllers and produces a replay
 src/n8n.js           reads executions from the n8n API to find which nodes ran
-public/index.html    2D replay viewer
+public/index.html    replay viewer: 3D arena by default, 2D lane one click away
+public/arena3d.js    the 3D arena (Three.js from a CDN): ring, crowd, lighting rig, robots, weapon and shield effects
 n8n/starter-bot.json starter workflow (one IF node)
 scripts/balance.js   balance simulation
 ```
@@ -131,9 +146,18 @@ scripts/balance.js   balance simulation
 ## Next steps
 
 - **Multiplayer:** both controllers become webhooks. `runMatch` already takes two of them.
-- **3D arena:** a new viewer that reads `/api/replays/:id`.
 - **Enemy bots as n8n workflows,** so beating a boss unlocks "open its workflow".
 - **Leaderboard and AI category.** Allow a longer `TURN_TIMEOUT_MS` for agent bots.
+
+## The 3D arena
+
+![A rocket explodes against an energy shield in the 3D arena](docs/images/arena-3d.png)
+
+The viewer opens in 3D: a boxing-style ring under a lighting rig, a crowd on four sides, and two robots that act out each turn. Each weapon has its own effect: the axe swings in a lit arc, the flamethrower sprays fire and leaves the target burning, the frost cannon fires an ice beam and freezes the target in a block of ice, the laser fires a beam, and rockets fly in an arc and explode. Shields show as an energy bubble, a glowing heat panel or a riot plate, and flash when they stop a hit.
+
+- Drag to orbit and scroll to zoom. After a few seconds the broadcast camera takes over again.
+- **2D** in the playback bar switches to the flat lane, for slow laptops. Add `?lite` to the URL to keep 3D but turn off the glow.
+- Three.js loads from jsDelivr, so 3D needs internet when the page loads. Without it, the viewer falls back to 2D.
 
 ## Security note
 

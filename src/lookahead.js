@@ -36,15 +36,15 @@ const midRng = Object.assign(() => 0.5, { int: (min, max) => (min + max) / 2 });
 
 function evaluate(v, mine, theirs) {
   // Rebuild the match. The engine keeps the left-hand bot at index 0, so place both bots by position.
-  const meBot = { ...v.you, regen: RULES.regenPerTurn, history: [...v.you.history] };
-  const themBot = { ...v.enemy, regen: RULES.regenPerTurn, history: [...v.enemy.history] };
+  const meBot = { ...v.you, burn: v.you.burning ?? 0, frozen: v.you.frozen ? 1 : 0, regen: RULES.regenPerTurn, history: [...v.you.history] };
+  const themBot = { ...v.enemy, burn: v.enemy.burning ?? 0, frozen: v.enemy.frozen ? 1 : 0, regen: RULES.regenPerTurn, history: [...v.enemy.history] };
   const iAmLeft = v.you.position < v.enemy.position;
   const match = { turn: v.turn - 1, over: false, bots: iAmLeft ? [meBot, themBot] : [themBot, meBot] };
   const e = resolveTurn(match, iAmLeft ? [mine, theirs] : [theirs, mine], midRng);
   const [me, them] = iAmLeft ? e.bots : [e.bots[1], e.bots[0]];
   const dealt = me.damageDealt;
   const taken = them.damageDealt;
-  // Energy matters until you have enough for a heavy plus a shield; beyond that, hoarding is pointless.
+  // Energy matters until you have enough for an axe plus a shield; beyond that, hoarding is pointless.
   const useful = (x) => Math.min(x, 45);
   const energyEdge = (useful(me.after.energy) - useful(them.after.energy)) * 0.12;
   const outOfRange = Math.max(0, e.distance - v.rules.laserRange) * 4;
