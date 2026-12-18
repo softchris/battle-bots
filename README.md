@@ -59,7 +59,17 @@ No n8n available? Choose **Built-in bot** in the arena to watch the reference st
 
 ## Quick start (Docker)
 
-`docker compose up` runs n8n and the arena on one machine. See the comments in `docker-compose.yml`. Use this for booths: nothing depends on the venue Wi-Fi.
+`docker compose up -d` runs n8n and the arena on one machine. Use this for booths: nothing depends on the venue Wi-Fi.
+
+```bash
+docker compose up -d                                  # arena on http://localhost:3000, n8n on http://localhost:5678
+ARENA_PORT=8080 docker compose up -d                  # the arena on another port
+ARENA_PORT=8080 N8N_PORT=5679 docker compose up -d    # both on other ports
+```
+
+You can also set `ARENA_PORT` and `N8N_PORT` in a `.env` file next to `docker-compose.yml`, along with `N8N_API_KEY`. Values from the terminal win over `.env`. Paste your webhook URL with the n8n port you chose, for example `http://localhost:5679/webhook/battle-bot`. The arena rewrites it to reach the n8n container.
+
+Setup steps are in the comments at the top of `docker-compose.yml`. `docker compose down` stops everything and keeps your n8n data. Add `-v` to delete it too.
 
 ## The contract
 

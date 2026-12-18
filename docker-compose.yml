@@ -1,16 +1,22 @@
 # One command for the booth or a laptop: n8n + the arena, on the same machine. No conference Wi-Fi needed.
-#   1. docker compose up
+#   1. docker compose up -d
 #   2. Open n8n (http://localhost:5678), create your account, import n8n/starter-bot.json, activate/publish it
 #   3. n8n > Settings > n8n API > create a key, put it in .env as N8N_API_KEY=..., then: docker compose up -d arena
 #   4. Open the arena (http://localhost:3000) and paste http://localhost:5678/webhook/battle-bot
+#
+# Ports: the arena defaults to 3000 and n8n to 5678. Change either from the terminal or in .env:
+#   ARENA_PORT=8080 docker compose up -d
+#   ARENA_PORT=8080 N8N_PORT=5679 docker compose up -d
+# Only the ports on your machine change. Inside Docker the containers keep 3000 and 5678.
 services:
   n8n:
     image: n8nio/n8n:latest
     ports:
-      - "5678:5678"
+      - "${N8N_PORT:-5678}:5678"
     environment:
       - EXECUTIONS_DATA_SAVE_ON_SUCCESS=all   # the arena reads executions to light up nodes
       - N8N_DIAGNOSTICS_ENABLED=false
+      - WEBHOOK_URL=http://localhost:${N8N_PORT:-5678}/   # so the webhook URLs n8n shows use your port
     volumes:
       - n8n_data:/home/node/.n8n
 
@@ -19,11 +25,11 @@ services:
     working_dir: /app
     command: node server.js
     ports:
-      - "3000:3000"
+      - "${ARENA_PORT:-3000}:3000"
     environment:
-      - N8N_API_URL=http://n8n:5678          # how the arena reaches n8n inside Docker
-      - N8N_PUBLIC_URL=http://localhost:5678 # how your browser reaches n8n ("Open in n8n" links)
-      - N8N_INTERNAL_URL=http://n8n:5678     # rewrites pasted localhost webhook URLs
+      - N8N_API_URL=http://n8n:5678                          # how the arena reaches n8n inside Docker
+      - N8N_PUBLIC_URL=http://localhost:${N8N_PORT:-5678}    # how your browser reaches n8n ("Open in n8n" links)
+      - N8N_INTERNAL_URL=http://n8n:5678                     # rewrites pasted localhost webhook URLs, whatever the port
       - N8N_API_KEY=${N8N_API_KEY:-}
     volumes:
       - ./:/app
