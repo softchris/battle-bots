@@ -7,7 +7,7 @@
 <meta name="description" content="Build a bot in n8n, point it at the arena and watch it play turn by turn. A single-player campaign that teaches workflow logic.">
 <meta property="og:title" content="n8n Battle Bots">
 <meta property="og:description" content="Your workflow is your bot. Build it in n8n, then watch every decision light up the node that made it.">
-<meta property="og:image" content="https://softchris.github.io/battle-bots/images/demo-poster-play.jpg">
+<meta property="og:image" content="https://softchris.github.io/battle-bots/images/battle-bots-3d-poster-play.jpg">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="images/n8n-logo.svg">
@@ -106,6 +106,7 @@
     <div class="links">
       <a href="#demo">Demo</a>
       <a href="#how">How it works</a>
+      <a href="#arena">3D arena</a>
       <a href="#campaign">Campaign</a>
       <a href="#start">Get started</a>
       <a class="gh" href="https://github.com/softchris/battle-bots">GitHub</a>
@@ -128,9 +129,9 @@
 
 <div class="wrap">
   <div class="video" id="demo">
-    <video controls preload="metadata" playsinline poster="images/demo-poster.jpg">
-      <source src="video/demo.mp4" type="video/mp4">
-      <a href="video/demo.mp4">Download the MP4</a>
+    <video controls preload="metadata" playsinline poster="images/battle-bots-3d-poster.jpg">
+      <source src="video/battle-bots-3d-demo.mp4" type="video/mp4">
+      <a href="video/battle-bots-3d-demo.mp4">Download the MP4</a>
     </video>
     <p>Build a bot from a Webhook, a Switch and four actions, watch both robots walk out to the ring, follow the fight beside the workflow that runs it, and stay for the knockout. 58 seconds, with sound.</p>
   </div>
@@ -143,7 +144,23 @@
     <div class="grid3">
       <div class="card"><span class="n">01</span><h3>Start the arena</h3><p>Run <code>node server.js</code>. No dependencies. The arena opens on <code>localhost:3000</code>.</p></div>
       <div class="card"><span class="n">02</span><h3>Build your bot</h3><p>Import the starter workflow: a Webhook trigger, an IF, two Edit Fields nodes and Respond to Webhook. Activate it.</p></div>
-      <div class="card"><span class="n">03</span><h3>Battle</h3><p>Paste the production webhook URL into the arena and press Battle. The match is simulated, then replayed with your nodes lit up.</p></div>
+      <div class="card"><span class="n">03</span><h3>Battle</h3><p>Paste the production webhook URL into the arena and press Battle. The match is simulated, then replayed in a 3D ring, with the nodes that made each decision lit up.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="arena">
+  <div class="wrap">
+    <h2>The 3D arena</h2>
+    <p class="intro">Your robot acts out every turn in a boxing ring, in front of a crowd. The engine decides the fight; the arena only shows it, so 2D and 3D always show the same match.</p>
+    <figure class="video" style="margin:0 0 40px"><img src="images/arena-3d-knockout.jpg" alt="The knockout: an uppercut from your bot sends the Mimic over the ropes" style="display:block;width:100%;height:auto;border-radius:16px"></figure>
+    <div class="grid3">
+      <div class="card"><span class="n">Ring walk</span><h3>Before the bell</h3><p>Both robots walk out, hop the ropes, play to the crowd and shadow-box.</p></div>
+      <div class="card"><span class="n">Weapons</span><h3>Five ways to hurt</h3><p>An axe that swings a different way each time, a flamethrower, a frost cannon that freezes, a laser and rockets. Three shields to stop them.</p></div>
+      <div class="card"><span class="n">Damage</span><h3>Scars that stay</h3><p>Soot from fire, scorch from rockets, parts knocked off. A hurt robot limps, smokes and sparks.</p></div>
+      <div class="card"><span class="n">Knockouts</span><h3>Slow motion</h3><p>The final blow plays in slow motion. The loser hits the canvas, or goes over the ropes when it's near them.</p></div>
+      <div class="card"><span class="n">Crowd</span><h3>A room that reacts</h3><p>The crowd gets louder through the fight, jumps on big hits and goes wild with confetti on a win.</p></div>
+      <div class="card"><span class="n">Sound</span><h3>No audio files</h3><p>Footsteps, weapons, hits, robot groans and the crowd, all synthesised in the browser. Toggle it in the playback bar.</p></div>
     </div>
   </div>
 </section>
@@ -159,7 +176,7 @@
   <span class="k">"turn"</span>: 12, <span class="k">"distance"</span>: 3,
   <span class="k">"you"</span>:   { <span class="k">"hp"</span>: 64, <span class="k">"energy"</span>: 35, <span class="k">"position"</span>: 3 },
   <span class="k">"enemy"</span>: { <span class="k">"hp"</span>: 40, <span class="k">"energy"</span>: 50,
-             <span class="k">"lastAction"</span>: "shield" },
+             <span class="k">"lastAction"</span>: "energy-shield" },
   <span class="k">"rules"</span>: { <span class="k">"weapons"</span>: {...}, <span class="k">"shields"</span>: {...} }
 }</pre>
       </div>
