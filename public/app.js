@@ -549,9 +549,9 @@ function enterFight(r, { fromLink = false } = {}) {
   if (fightWf) fightGraph.setWorkflow(fightWf, { fit: true });
   $('scrub').max = r.turns.length; $('scrub').value = 0;
   renderLog();
-  ensureArena();
   setView(view);
-  requestAnimationFrame(() => { fightWf && fightGraph.fit(); showFrame(0, false); play(); });
+  // wait for the 3D arena (loaded on the first fight) so the ring walk always plays
+  Promise.resolve(view === '3d' ? ensureArena() : null).then(() => requestAnimationFrame(() => { setView(view); fightWf && fightGraph.fit(); showFrame(0, false); play(); }));
 }
 
 function exitFight({ result = false } = {}) {

@@ -159,7 +159,7 @@ export class PlanEditor {
     const r = this.el.getBoundingClientRect(); if (!r.width || !this.wf) return;
     const b = this.bounds(), pad = 28;
     // big plans keep a readable size: they start at Start, and you drag to see the rest
-    const k = Math.max(this.readonly ? 0.3 : 0.72, Math.min(max, (r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h));
+    const k = Math.max(this.readonly ? 0.3 : 0.62, Math.min(max, (r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h));
     const x = b.w * k > r.width - pad * 2 ? pad - b.x * k : (r.width - b.w * k) / 2 - b.x * k;
     const y = b.h * k > r.height - pad * 2 ? pad - b.y * k : (r.height - b.h * k) / 2 - b.y * k;
     this.view = { k, x, y };
