@@ -17,6 +17,8 @@ services:
       - EXECUTIONS_DATA_SAVE_ON_SUCCESS=all   # the arena reads executions to light up nodes
       - N8N_DIAGNOSTICS_ENABLED=false
       - WEBHOOK_URL=http://localhost:${N8N_PORT:-5678}/   # so the webhook URLs n8n shows use your port
+      # lets the arena show the n8n editor inside the game (n8n needs a default-src whenever a policy is set)
+      - 'N8N_CONTENT_SECURITY_POLICY={"default-src":["*","data:","blob:","ws:","wss:","''unsafe-inline''","''unsafe-eval''"],"frame-ancestors":["''self''","http://localhost:${ARENA_PORT:-3000}"]}'
     volumes:
       - n8n_data:/home/node/.n8n
 
