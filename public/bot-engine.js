@@ -11,7 +11,7 @@ export const kindOf = (node) => Object.keys(TYPES).find((k) => TYPES[k] === node
 export const FIELDS = [
   { path: 'distance', type: 'number' },
   { path: 'you.hp', type: 'number' }, { path: 'you.energy', type: 'number' },
-  { path: 'you.frozen', type: 'boolean' }, { path: 'you.burning', type: 'number' },
+  { path: 'you.frozen', type: 'boolean' }, { path: 'you.burning', type: 'number' }, { path: 'you.position', type: 'number' },
   { path: 'enemy.hp', type: 'number' }, { path: 'enemy.energy', type: 'number' },
   { path: 'enemy.frozen', type: 'boolean' }, { path: 'enemy.burning', type: 'number' },
   { path: 'enemy.lastAction', type: 'string' },
@@ -204,4 +204,192 @@ export function blankBot(name = 'My battle bot') {
     },
     settings: { executionOrder: 'v1' },
   };
+}
+
+// ---- editing a bot: small, pure helpers the canvas editor uses ---------------------------------------
+// Point output `output` of node `from` at node `to` (or nowhere, with to = null).
+export function connect(wf, from, output, to) {
+  wf.connections ??= {};
+  const c = (wf.connections[from] ??= { main: [] });
+  while (c.main.length <= output) c.main.push([]);
+  c.main[output] = to ? [{ node: to, type: 'main', index: 0 }] : [];
+  if (!c.main.some((o) => o?.length)) delete wf.connections[from];
+}
+export const targetOf = (wf, from, output = 0) => next(wf, from, output);
+export function links(wf) {
+  return Object.entries(wf.connections ?? {}).flatMap(([from, c]) => (c.main ?? []).flatMap((outs, output) => (outs ?? []).map((o) => ({ from, output, to: o.node }))));
+}
+export function uniqueName(wf, base) {
+  const names = new Set((wf.nodes ?? []).map((n) => n.name));
+  if (!names.has(base)) return base;
+  for (let i = 2; ; i++) if (!names.has(`${base} ${i}`)) return `${base} ${i}`;
+}
+export function renameNode(wf, from, to) {
+  to = String(to).trim();
+  if (!to || to === from || wf.nodes.some((n) => n.name === to)) return false;
+  wf.nodes.find((n) => n.name === from).name = to;
+  if (wf.connections?.[from]) { wf.connections[to] = wf.connections[from]; delete wf.connections[from]; }
+  for (const c of Object.values(wf.connections ?? {})) for (const outs of c.main ?? []) for (const o of outs ?? []) if (o.node === from) o.node = to;
+  return true;
+}
+export function removeNode(wf, name) {
+  wf.nodes = wf.nodes.filter((n) => n.name !== name);
+  delete wf.connections?.[name];
+  for (const [from, c] of Object.entries(wf.connections ?? {})) {
+    c.main = (c.main ?? []).map((outs) => (outs ?? []).filter((o) => o.node !== name));
+    if (!c.main.some((o) => o.length)) delete wf.connections[from];
+  }
+}
+export const moveOf = (node) => (node.parameters?.assignments?.assignments ?? []).find((x) => x.name === 'action')?.value ?? null;
+export function setMove(node, action) {
+  const list = (node.parameters ??= {}).assignments ??= { assignments: [] };
+  const a = list.assignments.find((x) => x.name === 'action');
+  if (a) a.value = action; else list.assignments.push({ id: uid(), name: 'action', value: action, type: 'string' });
+}
+
+// The plan from the design sketch: open with two advances, then each turn check energy, distance and fire.
+export function examplePlan(name = 'My battle bot') {
+  const wf = { name, nodes: [], connections: {}, settings: { executionOrder: 'v1' } };
+  const add = (n) => (wf.nodes.push(n), n);
+  const move = (nm, action, pos) => { const n = add(newNode('set', nm, pos)); setMove(n, action); return n; };
+  const check = (nm, path, op, right, pos) => { const n = add(newNode('if', nm, pos)); n.parameters.conditions.conditions = [condition(path, op, right)]; return n; };
+  add(newNode('trigger', 'Start', [0, 0]));
+  move('Advance', 'advance', [200, 0]);
+  move('Advance again', 'advance', [400, 0]);
+  check('Out of energy?', 'you.energy', 'lt', 15, [600, 0]);
+  move('Kinetic shield', 'kinetic-shield', [800, -150]);
+  check('Close?', 'distance', 'lte', 1, [800, 150]);
+  move('Axe', 'axe', [1000, 0]);
+  check('Far away?', 'distance', 'gte', 3, [1000, 300]);
+  move('Rocket', 'rocket', [1200, 150]);
+  check('Burning?', 'enemy.burning', 'gt', 0, [1200, 450]);
+  move('Frost', 'frost', [1400, 300]);
+  move('Flame', 'flame', [1400, 560]);
+  connect(wf, 'Start', 0, 'Advance');
+  connect(wf, 'Advance', 0, 'Advance again');
+  connect(wf, 'Advance again', 0, 'Out of energy?');
+  connect(wf, 'Out of energy?', 0, 'Kinetic shield'); connect(wf, 'Out of energy?', 1, 'Close?');
+  connect(wf, 'Close?', 0, 'Axe'); connect(wf, 'Close?', 1, 'Far away?');
+  connect(wf, 'Far away?', 0, 'Rocket'); connect(wf, 'Far away?', 1, 'Burning?');
+  connect(wf, 'Burning?', 0, 'Frost'); connect(wf, 'Burning?', 1, 'Flame');
+  for (const m of ['Kinetic shield', 'Axe', 'Rocket', 'Frost', 'Flame']) connect(wf, m, 0, 'Out of energy?');
+  return wf;
+}
+// Where everyone starts: one check and two moves, small enough to read at a glance and change.
+// In laser range? yes → Laser, no → Advance. Neither move has an arrow out, so every turn starts at the check.
+export function startPlan(name = 'My battle bot') {
+  const wf = { name, nodes: [newNode('trigger', 'Start', [0, 0])], connections: {}, settings: { executionOrder: 'v1' } };
+  const check = newNode('if', 'In laser range?', [200, 0]); check.parameters.conditions.conditions = [condition('distance', 'lte', 5)];
+  const laser = newNode('set', 'Laser', [400, -90]); setMove(laser, 'laser');
+  const adv = newNode('set', 'Advance', [400, 90]); setMove(adv, 'advance');
+  wf.nodes.push(check, laser, adv);
+  connect(wf, 'Start', 0, 'In laser range?');
+  connect(wf, 'In laser range?', 0, 'Laser');
+  connect(wf, 'In laser range?', 1, 'Advance');
+  return wf;
+}
+
+// ---- export: the same plan, run by n8n -------------------------------------------------------------
+// In n8n every webhook call runs a workflow from the top, so a plan that remembers where it is between turns
+// runs in a Code node: it carries the plan and this file's evaluator, and keeps its place in the workflow's
+// static data (saved for production executions of an active workflow, which is what the arena calls).
+export function exportForN8n(wf) {
+  const keep = (wf.nodes ?? []).filter((n) => ['trigger', 'if', 'switch', 'set'].includes(kindOf(n)));
+  const plan = { nodes: keep.map(({ name, type, parameters, disabled }) => ({ name, type, parameters, disabled })), connections: wf.connections ?? {} };
+  const engine = [
+    `const TYPES = ${JSON.stringify(TYPES)};`, `const kindOf = ${kindOf};`, `const get = ${get};`,
+    evalExpr, resolve, test, matches, `const next = ${next};`, route, evaluate,
+  ].map(String).join('\n');
+  const words = keep.filter((n) => kindOf(n) !== 'trigger').map((n) => (kindOf(n) === 'set' ? `- ${n.name}: ${moveOf(n)}` : `- ${n.name}: a check`)).join('\n');
+  const jsCode = `// Your Battle Bots plan, built in the game. Each turn runs one move; checks pick the path.
+// The plan remembers where it is in this workflow's static data, so the workflow must be active.
+const PLAN = ${JSON.stringify(plan)};
+
+${engine}
+
+const state = $input.first().json.body ?? {};
+const memory = $getWorkflowStaticData('global');
+if (state.probe) return [{ json: { action: evaluate(PLAN, state, null).action ?? 'idle' } }];
+if ((state.turn ?? 1) <= 1) memory.at = null; // a new match starts the plan from the top
+const turn = evaluate(PLAN, state, memory.at ?? null);
+memory.at = turn.next;
+return [{ json: { action: turn.action ?? 'idle', nodesRun: turn.path, error: turn.error ?? null } }];`;
+  const path = 'battle-bot-' + uid().split('-').pop();
+  return {
+    name: `${wf.name || 'My battle bot'} (from the game)`,
+    nodes: [
+      { id: uid(), name: 'About this bot', type: 'n8n-nodes-base.stickyNote', typeVersion: 1, position: [-80, -260], parameters: { width: 520, height: 220, content: `## ${wf.name || 'My battle bot'}\nBuilt in n8n Battle Bots and exported as one Code node.\n\nThe plan:\n${words}\n\nActivate the workflow, then paste its production webhook URL into the game.` } },
+      { id: uid(), name: 'Arena Trigger', type: TYPES.trigger, typeVersion: 2, webhookId: uid(), position: [0, 0], parameters: { httpMethod: 'POST', path, responseMode: 'responseNode', options: {} } },
+      { id: uid(), name: 'Run my plan', type: TYPES.code, typeVersion: 2, position: [240, 0], parameters: { jsCode } },
+      { id: uid(), name: 'Send action', type: TYPES.respond, typeVersion: 1.1, position: [480, 0], parameters: { respondWith: 'json', responseBody: '={{ JSON.stringify({ action: $json.action, executionId: $execution.id, nodesRun: $json.nodesRun }) }}', options: {} } },
+    ],
+    connections: {
+      'Arena Trigger': { main: [[{ node: 'Run my plan', type: 'main', index: 0 }]] },
+      'Run my plan': { main: [[{ node: 'Send action', type: 'main', index: 0 }]] },
+    },
+    settings: { executionOrder: 'v1', saveDataSuccessExecution: 'all' },
+  };
+}
+
+// "Try this" from a scouting report: put a new check at the top of the part of the plan that repeats,
+// so it runs every turn first. Yes leads to the suggested move, which comes back to the check; no carries on
+// to what was there before. Returns the new nodes' names, or null if the plan already has that check.
+export function insertCheck(wf, { name, field, op, value, move, also = [] }) {
+  const f = FIELDS.find((x) => x.path === field) ?? FIELDS[0];
+  const want = [[field, op, value], ...also].map(([p2, o2, v2]) => `${p2} ${o2} ${v2}`).sort().join('|');
+  const same = (n) => kindOf(n) === 'if' && (n.parameters?.conditions?.conditions ?? []).map((c) => `${fieldOf(c.leftValue)} ${c.operator?.operation} ${c.rightValue}`).sort().join('|') === want;
+  const label = move.split('-').map((w, i) => (i ? w : w[0].toUpperCase() + w.slice(1))).join(' ');
+  const had = wf.nodes.find(same);
+  if (had) {
+    // the plan already checks this: point its yes at the suggested move instead
+    const yes = wf.nodes.find((n) => n.name === next(wf, had.name, 0));
+    if (yes && kindOf(yes) === 'set' && moveOf(yes) === move) return null;
+    if (yes && kindOf(yes) === 'set') {
+      const old = moveOf(yes); setMove(yes, move);
+      if (yes.name.toLowerCase().startsWith(String(old).split('-')[0])) renameNode(wf, yes.name, uniqueName(wf, label));
+      return { check: had.name, move: wf.nodes.find((n) => n === yes).name, changed: true };
+    }
+    const m = newNode('set', uniqueName(wf, label), [had.position[0] + 200, had.position[1] - 170]);
+    setMove(m, move); wf.nodes.push(m);
+    connect(wf, had.name, 0, m.name); connect(wf, m.name, 0, had.name);
+    return { check: had.name, move: m.name, changed: true };
+  }
+  const byName = new Map(wf.nodes.map((n) => [n.name, n]));
+  const start = wf.nodes.find((n) => kindOf(n) === 'trigger');
+  // the entry: the first check reached from Start, else the first move
+  let entry = null, at = start && next(wf, start.name, 0);
+  for (let i = 0, seen = new Set(); at && i < 30 && !seen.has(at); i++) {
+    seen.add(at);
+    const n = byName.get(at);
+    if (!n) break;
+    if (kindOf(n) === 'if' || kindOf(n) === 'switch') { entry = n; break; }
+    entry ??= n;
+    at = next(wf, n.name, 0);
+  }
+  if (entry && kindOf(entry) === 'set' && !wf.nodes.some((n) => kindOf(n) === 'if' || kindOf(n) === 'switch')) entry = byName.get(next(wf, start.name, 0));
+  const pos = entry ? [...entry.position] : start ? [start.position[0] + 200, start.position[1]] : [200, 0];
+  if (entry) for (const n of wf.nodes) if (n.position[0] >= pos[0] - 20) n.position = [n.position[0] + 200, n.position[1]];
+  const check = newNode('if', uniqueName(wf, name), [pos[0], pos[1]]);
+  check.parameters.conditions.conditions = [condition(f.path, op, value), ...also.map(([p2, o2, v2]) => condition(p2, o2, v2))];
+  const m = newNode('set', uniqueName(wf, label), [pos[0] + 200, pos[1] - 170]);
+  setMove(m, move);
+  // keep the new move clear of anything already above
+  const clash = () => wf.nodes.some((o) => o !== m && Math.abs(o.position[0] - m.position[0]) < 150 && Math.abs(o.position[1] - m.position[1]) < 150);
+  for (let i = 0; i < 20 && clash(); i++) m.position = [m.position[0], m.position[1] - 160];
+  wf.nodes.push(check, m);
+  if (entry) {
+    for (const c of Object.values(wf.connections ?? {})) for (const outs of c.main ?? []) for (const o of outs ?? []) if (o.node === entry.name) o.node = check.name;
+    connect(wf, check.name, 1, entry.name);
+  } else if (start) connect(wf, start.name, 0, check.name);
+  connect(wf, check.name, 0, m.name);
+  connect(wf, m.name, 0, check.name);
+  return { check: check.name, move: m.name };
+}
+
+// A scouting report's recipe: checks listed most important first. Each goes in at the top of the plan,
+// so they are added last to first. Returns the names of the checks and moves that changed.
+export function applyRecipe(wf, recipe) {
+  const changed = [];
+  for (const step of [...recipe].reverse()) { const r = insertCheck(wf, step); if (r) changed.push(r); }
+  return changed;
 }

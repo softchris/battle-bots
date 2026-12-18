@@ -170,6 +170,7 @@ const server = createServer(async (req, res) => {
         enemies: ENEMIES.map(publicEnemy),
         builtins: Object.keys(PLAYERS),
         rules: RULES,
+        rulesView: rulesView(),
         n8n: { highlighting: !!n8n, publicUrl: n8n?.publicUrl ?? null },
       });
     }

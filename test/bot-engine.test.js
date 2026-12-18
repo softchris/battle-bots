@@ -72,3 +72,29 @@ test('a check inside a plan picks the path without using a turn', async () => {
   assert.equal(evaluate(wf, view(1)).action, 'axe');
   assert.deepEqual(evaluate(wf, view(4)).path, ['Start', 'Close?', 'Advance']);
 });
+
+// The scouting reports promise a plan that beats each opponent: check the promise holds.
+import { applyRecipe, startPlan as starterPlan, insertCheck as addCheck } from '../public/bot-engine.js';
+import { ENEMIES as FOES } from '../src/enemies.js';
+import { runMatch as fight, enemyController as foe } from '../src/arena.js';
+import { controllerFrom as runPlan } from '../public/bot-engine.js';
+const MIN_WINS = { dummy: 10, plinker: 10, turtle: 10, berserker: 5, accountant: 6, mimic: 3 }; // over 40 seeds: 40, 40, 40, 33, 35, 23
+for (const e of FOES) {
+  test(`the ${e.name} scouting recipe wins most fights from the starter plan`, async () => {
+    let wins = 0;
+    for (let s = 0; s < 10; s++) {
+      const wf = starterPlan(); applyRecipe(wf, e.scout.recipe);
+      const r = await fight({ controllers: [runPlan(wf), foe(e.id)], names: ['me', e.name], stats: [{}, e.stats ?? {}], seed: `recipe-${s}` });
+      if (r.winner === 0) wins++;
+    }
+    assert.ok(wins >= MIN_WINS[e.id], `${wins}/10 against ${e.name}`);
+  });
+}
+test('adding the same check twice changes nothing', () => {
+  const wf = starterPlan();
+  const step = { name: 'Low on energy?', field: 'you.energy', op: 'lt', value: 15, move: 'recharge' };
+  assert.ok(addCheck(wf, step));
+  const before = JSON.stringify(wf);
+  assert.equal(addCheck(wf, step), null);
+  assert.equal(JSON.stringify(wf), before);
+});
