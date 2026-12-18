@@ -51,6 +51,11 @@ const RAMPS = {
   charge: [[0, 0.5, 0.8, 1, 0], [0.2, 0.55, 0.85, 1, 0.9], [1, 0.9, 0.97, 1, 0]],
   smoke: [[0, 0.35, 0.33, 0.33, 0], [0.12, 0.3, 0.28, 0.28, 0.55], [1, 0.12, 0.11, 0.12, 0]],
   steam: [[0, 0.9, 0.92, 0.95, 0], [0.15, 0.85, 0.88, 0.92, 0.45], [1, 0.7, 0.72, 0.75, 0]],
+  soot: [[0, 0.04, 0.035, 0.035, 0], [0.06, 0.04, 0.035, 0.035, 0.92], [0.55, 0.07, 0.065, 0.065, 0.7], [1, 0.13, 0.12, 0.12, 0]],
+  dust: [[0, 0.55, 0.5, 0.45, 0], [0.1, 0.5, 0.46, 0.42, 0.55], [1, 0.35, 0.33, 0.31, 0]],
+  confettiA: [[0, 0.99, 0.54, 0.15, 1], [0.9, 1, 0.71, 0.32, 1], [1, 1, 0.71, 0.32, 0]],
+  confettiB: [[0, 0.63, 0.44, 0.96, 1], [0.9, 0.92, 0.29, 0.45, 1], [1, 0.92, 0.29, 0.45, 0]],
+  confettiW: [[0, 1, 1, 1, 1], [0.9, 1, 0.85, 0.9, 1], [1, 1, 0.85, 0.9, 0]],
 };
 const RAMP_IDS = Object.keys(RAMPS);
 
@@ -157,6 +162,59 @@ function bubbleMaterial(color) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Battle damage that stays: soot from fire, scorch from blasts, parts knocked off.
+// scarsFrom(turns) works it out from the replay, so scrubbing to any turn shows the same damage.
+// ---------------------------------------------------------------------------------------------
+export const NO_SCARS = () => [{ soot: 0, blast: 0, parts: 0, cuts: 0 }, { soot: 0, blast: 0, parts: 0, cuts: 0 }];
+export function scarsAfterTurn(prev, ev) {
+  const sc = prev.map((s) => ({ ...s }));
+  ev.bots.forEach((b, i) => {
+    const t = sc[1 - i], hit = b.attack === 'hit', halved = b.attack === 'halved';
+    if (b.action === 'flame' && hit) t.soot += 0.3;
+    if (b.action === 'rocket' && (hit || halved)) { t.blast += hit ? 0.4 : 0.2; t.soot += 0.08; if (hit) t.parts += 1; }
+    if (b.action === 'axe' && (hit || halved)) { t.cuts += hit ? 1 : 0.5; }
+    if (b.action === 'laser' && hit) t.blast += 0.06;
+    if (b.burnTaken) sc[i].soot += 0.1;
+  });
+  for (const t of sc) { t.soot = Math.min(1, t.soot); t.blast = Math.min(1, t.blast); t.lost = Math.min(PART_COUNT, t.parts + Math.floor(t.cuts / 2)); }
+  return sc;
+}
+export function scarsFrom(turns, k = turns.length) {
+  let sc = NO_SCARS();
+  for (let q = 0; q < k; q++) sc = scarsAfterTurn(sc, turns[q]);
+  for (const t of sc) t.lost = Math.min(PART_COUNT, t.parts + Math.floor(t.cuts / 2));
+  return sc;
+}
+const PART_COUNT = 6;
+
+// Soot and scorch are painted in the shader with 3D noise, so they cover the robot in uneven patches.
+function scarify(mat, U) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vScarP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvScarP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vScarP; uniform float uSoot; uniform float uBlast; uniform float uHeat;
+      float sh3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+        return mix(mix(mix(sh3(i), sh3(i+vec3(1,0,0)), f.x), mix(sh3(i+vec3(0,1,0)), sh3(i+vec3(1,1,0)), f.x), f.y),
+                   mix(mix(sh3(i+vec3(0,0,1)), sh3(i+vec3(1,0,1)), f.x), mix(sh3(i+vec3(0,1,1)), sh3(i+vec3(1,1,1)), f.x), f.y), f.z); }
+      float fbm(vec3 p){ return vn(p) * 0.55 + vn(p * 2.3) * 0.3 + vn(p * 5.1) * 0.15; }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      float nS = fbm(vScarP * 4.0), nB = fbm(vScarP * 2.2 + 7.0);
+      float sootK = smoothstep(0.0, 0.22, uSoot * 1.25 - nS) * 0.95;
+      float blastK = smoothstep(0.0, 0.12, uBlast * 0.85 - nB);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.022, 0.018) * (0.7 + nS), blastK * 0.9);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.022, 0.019, 0.017), sootK);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.95, max(sootK, blastK * 0.8));')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.15, sootK);')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float rim = smoothstep(0.04, 0.0, abs(uBlast * 0.85 - nB - 0.03));
+      totalEmissiveRadiance += vec3(1.0, 0.3, 0.04) * (blastK * 0.25 + rim * 1.6) * uHeat * 2.5;`);
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Robot
 // ---------------------------------------------------------------------------------------------
 class Robot {
@@ -168,6 +226,9 @@ class Robot {
     root.add(body);
     const plate = metal(palette.body, 0.38, 0.8), dark = metal(0x141218, 0.55, 0.6), accentM = metal(palette.accent, 0.3, 0.5);
     this.flashMats = [plate];
+    this.scarU = { uSoot: { value: 0 }, uBlast: { value: 0 }, uHeat: { value: 0 } };
+    for (const m of [plate, dark, accentM]) scarify(m, this.scarU);
+    this.scars = { soot: 0, blast: 0, lost: 0 }; this.scarShow = { soot: 0, blast: 0 }; this.heatT = -1e9;
     const accentGlow = glow(palette.accent, 2.2), eyeGlow = glow(palette.glow, 4);
 
     // legs
@@ -176,6 +237,7 @@ class Robot {
       const thigh = box(0.24, 0.52, 0.28, plate, 0.05); thigh.position.y = -0.26; hip.add(thigh);
       const knee = new THREE.Group(); knee.position.y = -0.52; hip.add(knee);
       const kneeCap = box(0.2, 0.12, 0.12, accentM, 0.04); kneeCap.position.set(0, 0, 0.14); knee.add(kneeCap);
+      this.kneeCaps = (this.kneeCaps || []).concat(kneeCap);
       const shin = box(0.22, 0.5, 0.26, dark, 0.05); shin.position.y = -0.25; knee.add(shin);
       const foot = box(0.32, 0.12, 0.48, plate, 0.04); foot.position.set(0, -0.54, 0.06); knee.add(foot);
       return { hip, knee };
@@ -189,7 +251,7 @@ class Robot {
     const core = new THREE.Mesh(new THREE.CircleGeometry(0.13, 32), (this.coreMat = glow(palette.glow, 3)));
     core.position.set(0, 0.46, 0.315); torso.add(core);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 10, 32), accentM); ring.position.copy(core.position); torso.add(ring);
-    const pack = box(0.7, 0.6, 0.22, dark, 0.06); pack.position.set(0, 0.48, -0.4); torso.add(pack);
+    const pack = (this.pack = box(0.7, 0.6, 0.22, dark, 0.06)); pack.position.set(0, 0.48, -0.4); torso.add(pack);
     // flamethrower fuel tanks on the back, shown with the flamethrower
     this.tanks = new THREE.Group();
     for (const s of [-1, 1]) { const t = cyl(0.11, 0.11, 0.62, metal(0x8a1d12, 0.35, 0.6)); t.position.set(s * 0.16, 0.48, -0.6); this.tanks.add(t); }
@@ -199,8 +261,10 @@ class Robot {
     const neck = (this.neck = new THREE.Group()); neck.position.y = 0.88; torso.add(neck);
     const head = box(0.56, 0.44, 0.5, plate, 0.1); head.position.y = 0.26; neck.add(head);
     const visor = box(0.44, 0.12, 0.06, eyeGlow, 0.03); visor.position.set(0, 0.3, 0.25); neck.add(visor);
-    const ant = cyl(0.018, 0.018, 0.3, dark, 8); ant.position.set(0.16, 0.6, -0.05); neck.add(ant);
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), accentGlow); tip.position.set(0.16, 0.76, -0.05); neck.add(tip);
+    const antenna = (this.antenna = new THREE.Group()); neck.add(antenna);
+    const ant = cyl(0.018, 0.018, 0.3, dark, 8); ant.position.set(0.16, 0.6, -0.05); antenna.add(ant);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), accentGlow); tip.position.set(0.16, 0.76, -0.05); antenna.add(tip);
+    this.headMesh = head;
 
     // arms: 0 = weapon arm (right, local -x), 1 = shield arm (left, local +x)
     this.arms = [-1, 1].map((side) => {
@@ -211,14 +275,17 @@ class Robot {
       const fore = box(0.2, 0.42, 0.22, plate, 0.05); fore.position.y = -0.21; elbow.add(fore);
       const hand = new THREE.Group(); hand.position.y = -0.46; elbow.add(hand);
       const fist = box(0.2, 0.17, 0.2, dark, 0.05); hand.add(fist);
-      return { shoulder, elbow, hand };
+      return { shoulder, elbow, hand, pad };
     });
 
     this.weapons = this.buildWeapons(dark, accentM, accentGlow);
     this.shields = this.buildShields(dark);
     this.iceShell = this.buildIce();
     root.add(this.iceShell);
+    root.rotation.order = 'ZYX'; // facing first, then a world-z tumble when knocked out
     root.rotation.y = facing > 0 ? Math.PI / 2 : -Math.PI / 2;
+    // parts that come off, in order: antenna, shield-arm pad, backpack, knee, weapon-arm pad, other knee
+    this.parts = [this.antenna, this.arms[1].pad, this.pack, this.kneeCaps[0], this.arms[0].pad, this.kneeCaps[1]];
     root.scale.setScalar(1.28);
     shadow(root);
     // glowing and see-through things don't cast shadows
@@ -325,6 +392,14 @@ class Robot {
   chestWorld() { return this.torso.localToWorld(new THREE.Vector3(0, 0.45, 0.2)); }
   headWorld() { return this.neck.localToWorld(new THREE.Vector3(0, 0.95, 0)); }
 
+  setScars(sc, instant) {
+    this.scars = { soot: sc.soot, blast: sc.blast, parts: sc.parts ?? 0, cuts: sc.cuts ?? 0, lost: sc.lost ?? 0 };
+    if (instant) { this.scarShow.soot = sc.soot; this.scarShow.blast = sc.blast; }
+    this.parts.forEach((p, k) => (p.visible = k >= this.scars.lost));
+  }
+  // where a lost part used to be: sparks and smoke come out of these sockets
+  sockets() { return this.parts.slice(0, this.scars.lost).map((p) => p.parent.localToWorld(p.position.clone())); }
+
   setWeapon(name) {
     if (this.weapon === name) return;
     for (const k of Object.keys(this.weapons)) this.weapons[k].visible = k === name;
@@ -369,11 +444,13 @@ export class Arena3D {
 
     this.buildRing(); this.buildLights(); this.buildCrowd();
     this.fx = new Particles(scene, 5000, THREE.AdditiveBlending);
-    this.smoke = new Particles(scene, 1500, THREE.NormalBlending);
+    this.smoke = new Particles(scene, 3500, THREE.NormalBlending);
+    this.confetti = this.buildConfetti();
     this.robots = [new Robot(scene, COLORS.you, 1), new Robot(scene, COLORS.enemy, -1)];
     this.transients = []; // meshes that live for a moment: beams, rockets, flashes, rings
     this.events = []; // timed callbacks for the turn being played
-    this.shake = 0; this.cheer = 0; this.focus = 0; this.attacking = false;
+    this.shake = 0; this.cheer = 0; this.hype = 0; this.focus = 0; this.attacking = false;
+    this.timeScale = 1; this.slowmo = null; this.cine = null; this.debris = []; this.realT = 0; this.winner = null;
 
     // bloom: glows, flames and beams bleed light
     this.composer = new EffectComposer(r);
@@ -392,7 +469,12 @@ export class Arena3D {
       this.overlay.appendChild(c); return c;
     });
 
-    for (const ps of [this.fx, this.smoke, this.flashes]) ps.points.material.uniforms.uScale.value = h * 1.15;
+    // knockout: letterbox bars and a title
+    this.bars = [0, 1].map((k) => { const b = document.createElement('div'); b.style.cssText = `position:absolute;left:0;right:0;${k ? 'bottom' : 'top'}:0;height:0;background:#000`; this.overlay.appendChild(b); return b; });
+    this.koTitle = document.createElement('div');
+    this.koTitle.style.cssText = 'position:absolute;left:50%;top:22%;transform:translate(-50%,-50%);font-family:"Zalando Sans",system-ui,sans-serif;font-weight:700;letter-spacing:.06em;color:#fff;opacity:0;white-space:nowrap;text-shadow:0 0 30px rgba(255,120,60,.7),0 4px 24px rgba(0,0,0,.9)';
+    this.koTitle.textContent = 'KNOCKOUT'; this.overlay.appendChild(this.koTitle);
+    for (const ps of [this.fx, this.smoke, this.flashes, this.confetti]) ps.points.material.uniforms.uScale.value = h * 1.15;
     this.state = null;
     this.clock = new THREE.Clock();
     this.turnT = 0; this.turnSpeed = 1; this.playing = false;
@@ -411,7 +493,7 @@ export class Arena3D {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h); this.composer.setSize(w, h);
-    for (const ps of [this.fx, this.smoke, this.flashes]) if (ps) ps.points.material.uniforms.uScale.value = h * 1.15;
+    for (const ps of [this.fx, this.smoke, this.flashes, this.confetti]) if (ps) ps.points.material.uniforms.uScale.value = h * 1.15;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
 
@@ -537,52 +619,116 @@ export class Arena3D {
       bodies.setColorAt(i, c.setHex(shirts[(Math.random() * shirts.length) | 0]).multiplyScalar(rand(0.55, 1)));
       heads.setColorAt(i, c.setHex(skins[(Math.random() * skins.length) | 0]));
     });
-    bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage); heads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    s.add(bodies, heads);
-    this.crowd = { seats, bodies, heads, m: new THREE.Matrix4(), q: new THREE.Quaternion(), sc: new THREE.Vector3(1, 1, 1) };
+    // arms: two thin capsules per person, raised as the crowd gets louder
+    const armG = new THREE.CapsuleGeometry(0.06, 0.42, 3, 6); armG.translate(0, 0.27, 0);
+    const arms = new THREE.InstancedMesh(armG, new THREE.MeshStandardMaterial({ roughness: 0.8 }), n * 2);
+    seats.forEach((st, i) => { bodies.getColorAt(i, c); arms.setColorAt(i * 2, c); arms.setColorAt(i * 2 + 1, c); st.fan = Math.random(); st.side = Math.random() < 0.5 ? 0 : 1; });
+    for (const im of [bodies, heads, arms]) im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    s.add(bodies, heads, arms);
+    this.crowd = { seats, bodies, heads, arms, m: new THREE.Matrix4(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), sc: new THREE.Vector3(1, 1, 1), e: new THREE.Euler() };
     // phone and camera flashes
     this.flashes = new Particles(s, 200, THREE.AdditiveBlending);
   }
 
+  // cheer: short bursts on big moments; hype: the level of the room (buzzing in a fight, wild after a knockout)
   updateCrowd(t, dt) {
-    const C = this.crowd, cheer = this.cheer;
+    const C = this.crowd;
+    const want = this.winner != null ? 1 : this.playing || this.fightOn ? 0.38 : 0.1;
+    this.hype += (want - this.hype) * Math.min(1, dt * (want > this.hype ? 3 : 0.6));
+    const cheer = Math.min(1, Math.max(this.cheer, this.hype));
+    const up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3(), out = new THREE.Vector3();
     for (let i = 0; i < C.seats.length; i++) {
       const st = C.seats[i];
-      const bob = Math.max(0, Math.sin(t * (2.4 + cheer * 4) + st.phase)) * (0.04 + cheer * 0.32) * st.amp;
-      C.q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), st.a + Math.PI);
-      const p = st.p.clone(); p.y += bob;
+      // the more excited they are, the more of them are on their feet and jumping
+      const excited = clamp01((cheer - st.fan * 0.6) * 2.2);
+      const speed = 2.4 + excited * 5.5;
+      const bob = Math.max(0, Math.sin(t * speed + st.phase)) * (0.04 + excited * 0.38) * st.amp;
+      C.q.setFromAxisAngle(up, st.a + Math.PI);
+      const p = st.p.clone(); p.y += bob + excited * 0.12;
       C.m.compose(p, C.q, C.sc);
       C.bodies.setMatrixAt(i, C.m); C.heads.setMatrixAt(i, C.m);
+      // arms: down at the sides when calm, pumping overhead when excited
+      side.set(Math.cos(st.a), 0, -Math.sin(st.a));
+      for (let k = 0; k < 2; k++) {
+        const sgn = k ? 1 : -1;
+        const pump = excited > 0.05 ? Math.sin(t * speed * (k === st.side ? 1 : 1.07) + st.phase + k) * 0.35 : 0;
+        const raise = (st.fan < 0.15 && excited < 0.2 ? 0 : excited) * (2.7 + pump) ; // radians from hanging down
+        const sp = p.clone().addScaledVector(side, sgn * 0.24); sp.y += 0.72;
+        C.e.set(0, st.a + Math.PI, Math.PI + sgn * (raise > 0.1 ? Math.min(Math.PI - 0.25, raise) : 0.12), 'YXZ');
+        C.q2.setFromEuler(C.e);
+        C.m.compose(sp, C.q2, C.sc);
+        C.arms.setMatrixAt(i * 2 + k, C.m);
+      }
     }
-    C.bodies.instanceMatrix.needsUpdate = C.heads.instanceMatrix.needsUpdate = true;
-    // a few flashes, more when the crowd is on its feet
-    if (Math.random() < dt * (1.5 + cheer * 25)) {
+    C.bodies.instanceMatrix.needsUpdate = C.heads.instanceMatrix.needsUpdate = C.arms.instanceMatrix.needsUpdate = true;
+    // phone and camera flashes, a storm of them after a knockout
+    const nFlash = dt * (1.5 + cheer * 25 + (this.winner != null ? 40 : 0));
+    for (let q = Math.floor(nFlash) + (Math.random() < nFlash % 1 ? 1 : 0); q > 0; q--) {
       const st = C.seats[(Math.random() * C.seats.length) | 0];
       this.flashes.emit(1, { pos: st.p.clone().add(new THREE.Vector3(0, 1.1, 0)), speed: [0, 0], life: [0.08, 0.14], size: [0.9, 1.3], grow: 0.5, ramp: 'spark' });
     }
     this.flashes.update(dt);
-    this.cheer = Math.max(0, cheer - dt * 0.7);
+    this.cheer = Math.max(0, this.cheer - dt * 0.7);
+  }
+
+  buildConfetti() {
+    const P = new Particles(this.scene, 2500, THREE.NormalBlending);
+    P.points.material.fragmentShader = P.points.material.fragmentShader.replace('float a = smoothstep(0.5, 0.0, d); a *= a;', 'float a = step(abs(gl_PointCoord.x - 0.5), 0.5) * step(abs(gl_PointCoord.y - 0.5), 0.22);');
+    P.points.material.depthWrite = true;
+    return P;
+  }
+  confettiBurst(colorIdx) {
+    // cannons on the four corner posts fire over the ring in the winner's colors
+    for (const [sx, sz] of [[-1, 1], [1, -1], [1, 1], [-1, -1]]) {
+      const pos = new THREE.Vector3(sx * RING, 2.8, sz * RING), dir = new THREE.Vector3(-sx * 0.45, 1, -sz * 0.45);
+      this.confetti.emit(220, { pos, dir, spread: 0.45, speed: [7, 13], life: [3.5, 5.5], size: [0.045, 0.07], grow: 1, ramp: colorIdx ? 'confettiB' : 'confettiA', gravity: -3.2, drag: 1.6, posJitter: 0.2 });
+      this.confetti.emit(70, { pos, dir, spread: 0.45, speed: [7, 13], life: [3.5, 5.5], size: [0.045, 0.07], grow: 1, ramp: 'confettiW', gravity: -3.2, drag: 1.6, posJitter: 0.2 });
+      this.burst(pos, 'spark', 30, 6, { dir, spread: 0.4 });
+    }
   }
 
   // ---- state -------------------------------------------------------------------------------
-  setState(st) {
+  // scars (optional): the damage each bot carries into this state, from scarsFrom(turns, k).
+  // Pass them whenever you jump to a state; playTurn keeps the damage it builds up as it goes.
+  setState(st, scars) {
     this.state = st;
     this.events = []; this.playing = false;
     for (const tr of this.transients) { if (tr.mesh) this.scene.remove(tr.mesh); if (tr.html) tr.html.remove(); } this.transients = [];
+    if (scars) {
+      for (const d of this.debris) this.scene.remove(d.mesh);
+      this.debris = []; this.winner = null; this.fightOn = false; this.confetti.life.fill(0);
+    }
+    this.slowmo = null; this.cine = null; this.koT = null; this.timeScale = 1; if (this.followSpot) this.followSpot.intensity = 0; this.koTitle.style.opacity = 0; this.bars.forEach((b) => (b.style.height = 0));
     st.forEach((b, i) => {
       const R = this.robots[i];
-      R.x = laneX(b.position); R.root.position.set(R.x, 0, 0);
-      R.ko = b.hp <= 0 ? 1 : 0; R.anim = null; R.setWeapon(null); R.shield = null; R.flaming = null; R.hurtT = 0;
+      if (b.maxHp) R.maxHp = b.maxHp;
+      R.maxHp = Math.max(R.maxHp ?? 100, b.hp); R.hp = b.hp;
+      R.x = laneX(b.position); R.root.position.set(R.x, 0, 0); R.root.rotation.z = 0;
+      R.ko = 0; R.fall = null; R.anim = null; R.setWeapon(null); R.shield = null; R.flaming = null; R.hurtT = 0;
       R.burning = b.burn > 0; R.frozen = b.frozen > 0; R.iceT = R.frozen ? 1 : 0;
       for (const k of ['energy', 'heat', 'kinetic']) R.shields[k].visible = false;
+      if (scars) R.setScars(scars[i], true);
     });
+    // a knocked-out bot lies where the knockout would have thrown it
+    st.forEach((b, i) => {
+      if (b.hp > 0) return;
+      const R = this.robots[i], other = this.robots[1 - i];
+      this.startFall(R, Math.sign(R.x - other.x) || -R.facing, true);
+      for (let k = 0; k < 400 && !R.fall.settled; k++) this.stepFall(R, 1 / 60, true);
+      R.ko = 1; R.scars.lost = Math.min(R.parts.length, R.scars.lost + 2); R.parts.forEach((p, k) => (p.visible = k >= R.scars.lost));
+    });
+    const dead = st.map((b) => b.hp <= 0);
+    if (scars && dead.some(Boolean)) { this.winner = dead[0] && dead[1] ? 'draw' : dead[0] ? 1 : 0; this.hype = 1; }
     this.chips.forEach((c) => (c.style.opacity = 0));
   }
 
   // ---- one turn ----------------------------------------------------------------------------
   playTurn(ev, speed = 1) {
     this.setState(ev.bots.map((b) => ({ ...b.before, hp: b.before.hp })));
-    this.turnT = 0; this.turnSpeed = speed; this.playing = true;
+    this.turnT = 0; this.turnSpeed = speed; this.playing = true; this.fightOn = true;
+    const scarsNow = this.robots.map((R) => ({ soot: R.scars.soot, blast: R.scars.blast, parts: R.scars.parts ?? 0, cuts: R.scars.cuts ?? 0 }));
+    const scarsNext = scarsAfterTurn(scarsNow, ev);
+    const koSide = ev.bots.map((b) => b.after.hp <= 0);
     this.attacking = ev.bots.some((b) => WEAPON_OF[b.action]);
     const at = (t, fn) => this.events.push({ t, fn });
     const R = this.robots;
@@ -606,7 +752,12 @@ export class Arena3D {
         at(0.25, () => me.setWeapon(wpn));
         at(0.6, () => (me.anim = { kind: 'attack', weapon: wpn, t0: this.turnT, reach: b.attack !== 'out-of-range' && wpn === 'axe' }));
         const outcome = b.attack, dmg = b.damageDealt, shieldKind = { 'energy-shield': 'energy', 'heat-shield': 'heat', 'kinetic-shield': 'kinetic' }[other.action];
-        const land = () => this.impact(i, wpn, outcome, dmg, shieldKind);
+        const land = () => {
+          this.impact(i, wpn, outcome, dmg, shieldKind);
+          them.hp = other.after.hp + (other.burnTaken || 0);
+          this.scarUp(them, scarsNext[1 - i], wpn);
+          if (koSide[1 - i] && them.hp <= 0 && !them.fall) this.knockout(them, me, wpn);
+        };
         if (wpn === 'axe') at(0.92, land);
         if (wpn === 'laser') { at(0.85, () => this.laser(me, them, outcome)); at(0.88, land); }
         if (wpn === 'frost') { at(0.82, () => this.frostBeam(me, them, outcome)); at(1.02, land); }
@@ -615,11 +766,109 @@ export class Arena3D {
         if (outcome === 'out-of-range') at(1.0, () => this.float(me.headWorld(), 'MISS', 'rgba(255,255,255,.75)', true));
       }
       // statuses at the end of the turn
-      if (b.burnTaken) at(1.38, () => { me.burning = true; this.burst(me.chestWorld(), 'fire', 40, 3); this.float(me.headWorld(), `-${b.burnTaken} BURN`, '#ffb070'); this.hurt(me, 0.4); });
+      if (b.burnTaken) at(1.38, () => {
+        me.burning = true; this.burst(me.chestWorld(), 'fire', 40, 3); this.float(me.headWorld(), `-${b.burnTaken} BURN`, '#ffb070'); this.hurt(me, 0.4);
+        me.hp = b.after.hp; this.scarUp(me, scarsNext[i], 'burn');
+        if (koSide[i] && !me.fall) this.knockout(me, them, 'burn');
+      });
       if (b.burnOut) at(1.0, () => { me.burning = false; this.puff(me.chestWorld(), 'steam', 40); this.float(me.headWorld(), 'FIRE OUT', '#9fdcff', true); });
-      at(1.45, () => { me.burning = b.after.burn > 0; me.frozen = b.after.frozen > 0; });
-      if (b.after.hp <= 0) at(1.5, () => { me.anim = { kind: 'ko', t0: this.turnT }; this.cheer = 1; this.shake = Math.max(this.shake, 0.4); this.puff(me.chestWorld(), 'smoke', 60); });
+      at(1.45, () => { me.burning = b.after.burn > 0 && !me.fall; me.frozen = b.after.frozen > 0 && !me.fall; me.hp = b.after.hp; this.scarUp(me, scarsNext[i]); });
+      // a knockout nobody saw land (a draw on time, a no-reply): still put it on the canvas
+      if (b.after.hp <= 0) at(1.5, () => { if (!me.fall) this.knockout(me, them, 'none'); });
     });
+  }
+
+  // move a bot's damage up to the next scars; a part that comes off flies away as debris
+  scarUp(R, next, cause) {
+    const lostBefore = R.scars.lost;
+    R.scars = { ...next, lost: Math.max(next.lost, R.fall ? lostBefore : 0) };
+    if (cause === 'rocket' && next.blast > 0) R.heatT = this.now;
+    for (let k = lostBefore; k < next.lost; k++) this.detach(R, k, cause === 'rocket' ? 1.4 : 0.8);
+    R.parts.forEach((p, k) => (p.visible = k >= R.scars.lost));
+  }
+
+  detach(R, k, power) {
+    const part = R.parts[k]; if (!part || !part.visible) return;
+    const wp = new THREE.Vector3(), wq = new THREE.Quaternion(), ws = new THREE.Vector3();
+    part.updateMatrixWorld(true); part.matrixWorld.decompose(wp, wq, ws);
+    const piece = part.clone(true); piece.position.copy(wp); piece.quaternion.copy(wq); piece.scale.copy(ws);
+    piece.traverse((m) => { if (m.isMesh) { m.castShadow = true; } });
+    this.scene.add(piece);
+    part.visible = false;
+    const dir = -R.facing;
+    this.debris.push({ mesh: piece, vel: new THREE.Vector3(dir * rand(1.5, 4) * power, rand(3, 6) * power, rand(-2, 2)), spin: new THREE.Vector3(rand(-12, 12), rand(-12, 12), rand(-12, 12)), rest: false });
+    this.burst(wp, 'spark', 40, 7, { gravity: -9, drag: 0.6, size: [0.035, 0.07] });
+    this.light(wp, 0xffc080, 30, 200);
+  }
+
+  // the final blow: slow motion, a cinematic camera, then the bot goes down (or over the ropes)
+  knockout(R, A, cause) {
+    const dir = Math.sign(R.x - A.x) || -R.facing;
+    R.burning = false; R.frozen = false; R.shield = null; R.anim = null;
+    this.startFall(R, dir, false, cause === 'none' || cause === 'burn' ? 0.45 : cause === 'rocket' ? 1.15 : 1);
+    this.slowmo = { t0: this.realT, R };
+    if (!this.followSpot) { this.followSpot = new THREE.SpotLight(0xfff1dc, 0, 30, 0.32, 0.6, 1.2); this.scene.add(this.followSpot, this.followSpot.target); }
+    this.cine = { R, A, t0: this.realT };
+    this.shake = Math.max(this.shake, 0.6);
+    this.cheer = 1;
+    const c = R.chestWorld();
+    this.burst(c, 'spark', 70, 10, { gravity: -9, drag: 0.5, size: [0.035, 0.07], life: [0.5, 1.1] });
+    this.light(c, 0xffe0c0, 30, 180);
+    // everything left on it comes off in the blast
+    for (let k = R.scars.lost; k < Math.min(R.parts.length, R.scars.lost + 2); k++) this.detach(R, k, 1.2);
+    R.scars.lost = Math.min(R.parts.length, R.scars.lost + 2);
+    const winner = this.robots.indexOf(A);
+    this.winner = this.robots.every((b) => b.fall) ? 'draw' : winner;
+  }
+
+  startFall(R, dir, quiet, power = 1) {
+    const C = 1.66; // centre of mass above the feet
+    const off = (dir > 0 ? RING - R.x : R.x + RING) < 2.6 && power > 0.6; // close to the ropes: over the top
+    const p = new THREE.Vector3(R.x, C, 0);
+    let v, w;
+    if (off) {
+      const T = 1.64, land = dir * 9.9;
+      v = new THREE.Vector3((land - R.x) / T, 6.5, 0); w = -dir * (TAU + Math.PI / 2) / T;
+    } else {
+      v = new THREE.Vector3(dir * 3.4 * power, 3.2 + 1.2 * power, 0); w = -dir * (Math.PI / 2) / 1.0;
+    }
+    R.fall = { off, dir, p, v, th: 0, w, landed: false, bounces: 0, settled: false, quiet, flail: 0 }; R.landedAt = null;
+    R.ko = 0; R.burning = false; R.frozen = false; R.iceT = 0;
+  }
+
+  stepFall(R, dt, quiet) {
+    const F = R.fall, C = 1.66, REST = 0.5;
+    if (!F.landed) {
+      F.v.y -= 9.8 * dt; F.p.addScaledVector(F.v, dt); F.th += F.w * dt; F.flail += dt;
+      const ground = Math.abs(F.p.x) < RING + 0.5 ? 0 : -1.3;
+      if (F.p.y <= ground + REST && F.v.y < 0) {
+        F.p.y = ground + REST;
+        if (F.bounces < 1 && F.v.y < -3.5) {
+          F.v.y *= -0.28; F.v.x *= 0.5; F.w *= 0.35; F.bounces++;
+          if (!quiet) this.landFx(R, ground, false);
+        } else {
+          F.landed = true; F.v.y = 0;
+          if (!quiet) this.landFx(R, ground, true);
+        }
+      }
+    } else {
+      F.p.x += F.v.x * dt; F.v.x *= Math.exp(-dt * 5);
+      const target = Math.round((F.th - -F.dir * Math.PI / 2) / TAU) * TAU + -F.dir * Math.PI / 2;
+      F.th += (target - F.th) * Math.min(1, dt * 7);
+      if (Math.abs(target - F.th) < 0.002 && Math.abs(F.v.x) < 0.01) { F.th = target; F.settled = true; }
+    }
+    R.root.position.set(F.p.x + C * Math.sin(F.th), F.p.y - C * Math.cos(F.th), 0);
+    R.root.rotation.z = F.th;
+  }
+
+  landFx(R, ground, final) {
+    const at = new THREE.Vector3(R.fall.p.x, ground + 0.1, 0);
+    this.smoke.emit(final ? 90 : 50, { pos: at, posJitter: 1.0, dir: new THREE.Vector3(0, 0.4, 0), spread: 1, speed: [1, 3.5], life: [1, 2], size: [0.5, 0.9], grow: 3, drag: 2.2, gravity: 0.3, ramp: 'dust' });
+    this.burst(at, 'spark', final ? 80 : 40, 7, { gravity: -9, drag: 0.6, size: [0.035, 0.07] });
+    const wave = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.6, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+    wave.rotation.x = -Math.PI / 2; wave.position.copy(at); this.scene.add(wave); this.transients.push({ mesh: wave, t0: this.now, life: 600, grow: 6, fade: true });
+    this.shake = Math.max(this.shake, final ? 0.8 : 0.5);
+    if (final) { this.cheer = 1; this.koT = this.realT; if (this.winner != null && this.winner !== 'draw') this.confettiBurst(this.winner); }
   }
 
   chip(i, text, warn) {
@@ -761,7 +1010,16 @@ export class Arena3D {
 
   // ---- per frame ---------------------------------------------------------------------------
   frame(fixedDt, skipRender) {
-    const dt = fixedDt ?? Math.min(0.05, this.clock.getDelta());
+    const realDt = fixedDt ?? Math.min(0.05, this.clock.getDelta());
+    this.realT += realDt;
+    // slow motion on the knockout: a hard drop at the hit, slow through the flight, back to speed after the landing
+    if (this.slowmo) {
+      const u = this.realT - this.slowmo.t0, F = this.slowmo.R.fall;
+      let k = u < 0.12 ? 1 - (u / 0.12) * 0.9 : u < 1.1 ? 0.1 : Math.min(0.4, 0.1 + (u - 1.1) * 0.6);
+      if (F?.landed) { this.slowmo.landT ??= this.realT; k = Math.min(1, 0.4 + (this.realT - this.slowmo.landT) * 0.9); if (k >= 1) this.slowmo = null; }
+      this.timeScale = k;
+    } else this.timeScale = 1;
+    const dt = realDt * this.timeScale;
     this.now += dt * 1000;
     const now = this.now, T = now / 1000;
     if (this.playing) {
@@ -773,12 +1031,40 @@ export class Arena3D {
     }
     for (const R of this.robots) this.poseRobot(R, T, dt, now);
     this.updateTransients(now, dt);
-    this.updateCrowd(T, dt);
-    this.fx.update(dt); this.smoke.update(dt);
+    this.updateDebris(dt);
+    this.updateCrowd(this.realT, realDt);
+    this.fx.update(dt); this.smoke.update(dt); this.confetti.update(realDt);
+    // letterbox and title while the knockout plays
+    const cineK = this.cine ? clamp01((this.realT - this.cine.t0) / 0.35) * (this.koT ? 1 - clamp01((this.realT - this.koT - 2.2) / 0.8) : 1) : 0;
+    for (const b of this.bars) b.style.height = (cineK * 9).toFixed(2) + '%';
+    if (this.cine && this.koT) {
+      const u = this.realT - this.koT, h = this.el.clientHeight;
+      this.koTitle.style.fontSize = Math.round(h * 0.11) + 'px';
+      this.koTitle.style.opacity = clamp01(u / 0.15) * (1 - clamp01((u - 2.6) / 0.6));
+      this.koTitle.style.transform = `translate(-50%,-50%) scale(${1.6 - 0.6 * eo(clamp01(u / 0.25)) + u * 0.02})`;
+    } else this.koTitle.style.opacity = 0;
 
     // camera: a slow broadcast drift unless the viewer has taken over, plus shake on big hits
     const idle = performance.now() - this.userMoved > 6000;
-    if (idle) {
+    if (this.cine) {
+      // low and close on the falling bot, sliding round as it goes down, then a slow pull back
+      const { R, A } = this.cine, F = R.fall, u = this.realT - this.cine.t0;
+      const com = F ? F.p.clone() : R.chestWorld();
+      const after = this.koT ? clamp01((this.realT - this.koT - 1.2) / 3) : 0;
+      const side = Math.sign(A.x - R.x) || 1;
+      const orbit = -0.5 + u * 0.12;
+      const dist = 6.2 + eio(after) * 6;
+      let want;
+      if (F?.off) want = new THREE.Vector3(com.x - side * 0.6, 2.6 + eio(after) * 2.5, 4.6 + eio(after) * 3);
+      else {
+        want = new THREE.Vector3(com.x + side * Math.sin(orbit) * dist * 0.8, Math.max(1.4, com.y * 0.5 + 1.2) + eio(after) * 3.5, Math.cos(orbit) * dist);
+        want.x = Math.max(-RING + 0.9, Math.min(RING - 0.9, want.x));
+        if (Math.abs(want.z) > RING - 0.9) want.y = Math.max(want.y, 3.4);
+      }
+      this.camera.position.lerp(want, u < 0.1 ? 0.25 : 0.07);
+      this.controls.target.lerp(com.clone().setY(Math.max(0.4, com.y)), 0.12);
+      const fs = this.followSpot; fs.position.set(com.x * 0.6, 12, 3); fs.target.position.copy(com); fs.intensity += ((F?.off ? (F.landed ? 140 : 70) : 0) - fs.intensity) * 0.05;
+    } else if (idle) {
       const a = Math.sin(T * 0.12) * 0.22;
       const mid = (this.robots[0].x + this.robots[1].x) / 2;
       // push in while the weapons fire, ease back out after
@@ -806,9 +1092,13 @@ export class Arena3D {
     const L = R.legs, Ar = R.arms;
     // guard stance by default
     let sh0 = -0.9, el0 = -1.3, sh1 = -0.8, el1 = -1.4, spine = 0.06, armTwist = 0;
+    // damage: hurt bots limp, walk slower and sag
+    const hpFrac = clamp01((R.hp ?? 100) / (R.maxHp ?? 100));
+    const inj = clamp01((0.65 - hpFrac) / 0.65);
+    const limp = clamp01(R.scars.blast * 0.9 + inj * 0.45);
     if (a?.kind === 'walk') {
-      const u = seg(tt, a.t0, a.t0 + 0.4); x = a.from + (a.to - a.from) * eio(u); if (u >= 1) { R.x = a.to; R.anim = null; }
-      walk = Math.sin(u * Math.PI * 2) * (u < 1 ? 1 : 0); bob += Math.abs(walk) * 0.06;
+      const u = seg(tt, a.t0, a.t0 + 0.4 * (1 + limp * 1.1)); x = a.from + (a.to - a.from) * eio(u); if (u >= 1) { R.x = a.to; R.anim = null; }
+      walk = Math.sin(u * Math.PI * 2) * (u < 1 ? 1 : 0); bob += Math.abs(walk) * 0.06 - Math.max(0, -walk) * limp * 0.12;
     }
     if (a?.kind === 'bump') { const u = seg(tt, a.t0, a.t0 + 0.35); x = R.x + Math.sin(u * Math.PI) * 0.2 * R.facing; if (u >= 1) R.anim = null; }
     if (a?.kind === 'struggle') { const u = seg(tt, a.t0, a.t0 + 0.6); x = R.x + Math.sin(u * 40) * 0.05 * (1 - u); if (u >= 1) R.anim = null; }
@@ -830,7 +1120,7 @@ export class Arena3D {
       }
       if (u > 1.1) R.anim = null;
     }
-    if (a?.kind === 'ko') R.ko = Math.min(1, R.ko + dt * 1.8);
+    if (R.fall) return this.poseFallen(R, T, dt, now);
     // the shield arm comes up with a held shield
     if (R.shield && (R.shield.kind === 'heat' || R.shield.kind === 'kinetic')) { sh1 = -1.35; el1 = -0.25; }
     // hurt: knocked back and flash
@@ -843,23 +1133,30 @@ export class Arena3D {
     R.iceShell.visible = R.iceT > 0.02; R.iceShell.scale.setScalar(Math.max(0.001, R.iceT));
     if (R.frozen) { bob *= 0.1; walk = 0; }
 
+    // a damaged bot's idle wobbles and its head hangs to one side; now and then it twitches
+    if (!R.frozen && inj > 0.3 && Math.random() < dt * inj * 1.5) R.twitchT = now;
+    const twitch = R.twitchT ? Math.max(0, 1 - (now - R.twitchT) / 160) : 0;
     R.root.position.x = x;
     R.root.rotation.z = 0;
-    R.body.position.y = bob - R.ko * 0.6;
-    R.body.rotation.x = lean + R.ko * -1.35;
-    R.torso.rotation.x = spine;
-    L[0].hip.rotation.x = walk * 0.6 - 0.15; L[1].hip.rotation.x = -walk * 0.6 - 0.15;
-    L[0].knee.rotation.x = 0.3 + Math.max(0, walk) * 0.6; L[1].knee.rotation.x = 0.3 + Math.max(0, -walk) * 0.6;
+    R.body.position.y = bob - limp * 0.06;
+    R.body.rotation.x = lean + limp * 0.08;
+    R.body.rotation.z = limp * 0.09 + twitch * 0.05 * Math.sin(now * 0.08);
+    R.torso.rotation.x = spine + inj * 0.12;
+    L[0].hip.rotation.x = walk * 0.6 - 0.15; L[1].hip.rotation.x = -walk * 0.6 * (1 - limp * 0.6) - 0.15;
+    L[0].knee.rotation.x = 0.3 + Math.max(0, walk) * 0.6; L[1].knee.rotation.x = 0.3 + Math.max(0, -walk) * 0.6 * (1 - limp * 0.8);
     Ar[0].shoulder.rotation.x = sh0; Ar[0].elbow.rotation.x = el0; Ar[0].shoulder.rotation.z = armTwist;
     Ar[1].shoulder.rotation.x = sh1; Ar[1].elbow.rotation.x = el1;
-    R.neck.rotation.x = -spine * 0.5;
+    R.neck.rotation.x = -spine * 0.5 + inj * 0.15;
+    R.neck.rotation.z = inj * 0.28 * R.facing + twitch * 0.3;
     R.root.position.y = 0; R.root.updateMatrixWorld(true);
+    this.damageFx(R, dt, now, inj);
 
     // weapons pop in
     if (R.weapon) { R.weaponShow = Math.min(1, R.weaponShow + dt * 6 * this.turnSpeed); const w = R.weapons[R.weapon]; w.scale.setScalar(0.4 + 0.6 * eo(R.weaponShow)); }
     // chest core breathes; it flares while recharging
     const charge = R.chargeT ? Math.max(0, 1 - (now - R.chargeT) / (1100 / this.turnSpeed)) : 0;
-    R.coreMat.emissiveIntensity = (2.5 + Math.sin(T * 3) * 0.5 + charge * 8) * 2.4;
+    const flicker = inj > 0.45 && Math.random() < inj * 0.25 ? 0.15 : 1;
+    R.coreMat.emissiveIntensity = (2.5 + Math.sin(T * 3) * 0.5 + charge * 8) * 2.4 * flicker;
 
     // shields
     const S = R.shields, sh = R.shield;
@@ -881,7 +1178,7 @@ export class Arena3D {
       const from = R.muzzleWorld(), other = this.robots[this.robots[0] === R ? 1 : 0];
       const reach = R.flaming.outcome === 'out-of-range' ? 3.2 : Math.min(3.4, Math.abs(other.x - R.x) - (R.flaming.outcome === 'blocked' ? 0.9 : 0.2));
       const dir = new THREE.Vector3(R.facing, -0.05, 0);
-      const n = Math.round(dt * 650);
+      const n = Math.round(dt * 650 * Math.max(0.3, Math.min(1, reach / 3.2)));
       this.fx.emit(n, { pos: from, dir, spread: 0.13, speed: [reach * 3, reach * 4.2], life: [0.24, 0.36], size: [0.16, 0.3], grow: 3.4, ramp: 'fire', drag: 1.8, gravity: 1.2 });
       this.fx.emit(Math.round(n / 5), { pos: from, dir, spread: 0.25, speed: [reach * 2.5, reach * 3.5], life: [0.3, 0.6], size: [0.04, 0.08], grow: 0.5, ramp: 'ember', drag: 0.8, gravity: 2 });
       if (Math.random() < 0.5) this.smoke.emit(2, { pos: from.clone().add(new THREE.Vector3(R.facing * reach * 0.8, 0.3, 0)), speed: [0.3, 1], dir: new THREE.Vector3(0, 1, 0), life: [0.6, 1.2], size: [0.5, 0.8], grow: 3, ramp: 'smoke', posJitter: 0.4 });
@@ -895,6 +1192,70 @@ export class Arena3D {
       if (Math.random() < dt * 8) this.smoke.emit(1, { pos: c.clone().add(new THREE.Vector3(0, 0.6, 0)), speed: [0.3, 0.8], life: [0.8, 1.4], size: [0.3, 0.5], grow: 3, ramp: 'smoke', posJitter: 0.3 });
     }
     if (R.frozen && Math.random() < dt * 10) this.fx.emit(1, { pos: new THREE.Vector3(R.x, 0.6, 0), posJitter: 0.6, speed: [0.1, 0.4], life: [0.6, 1.2], size: [0.06, 0.12], ramp: 'ice', drag: 0.5 });
+  }
+
+  poseFallen(R, T, dt, now) {
+    const F = R.fall;
+    if (!F.settled) this.stepFall(R, dt, false);
+    const L = R.legs, Ar = R.arms, flying = !F.landed;
+    // limbs flail while it's in the air, then go limp
+    if (!flying && R.landedAt == null) R.landedAt = now;
+    const f = flying ? 1 : F.settled && F.quiet ? 0 : Math.max(0, 1 - (now - R.landedAt) / 400);
+    const fl = F.flail * 9;
+    Ar[0].shoulder.rotation.x = -2.6 * f + Math.sin(fl) * 0.6 * f - 0.3 * (1 - f); Ar[0].elbow.rotation.x = -0.4 - Math.sin(fl * 1.3) * 0.4 * f;
+    Ar[1].shoulder.rotation.x = -2.3 * f + Math.sin(fl + 1.7) * 0.6 * f - 0.5 * (1 - f); Ar[1].elbow.rotation.x = -0.6;
+    Ar[0].shoulder.rotation.z = -0.5 * f - 0.25; Ar[1].shoulder.rotation.z = 0.5 * f + 0.25;
+    L[0].hip.rotation.x = -0.9 * f + Math.sin(fl * 0.8) * 0.4 * f - 0.25; L[1].hip.rotation.x = -0.3 * f - Math.sin(fl * 0.8) * 0.4 * f + 0.1;
+    L[0].knee.rotation.x = 1.1 * f + 0.25; L[1].knee.rotation.x = 0.5 * f + 0.15;
+    R.body.position.y = 0; R.body.rotation.set(0, 0, 0); R.torso.rotation.x = 0.15;
+    R.neck.rotation.x = flying ? Math.sin(fl * 0.7) * 0.4 : -0.35; R.neck.rotation.z = 0.35;
+    for (const m of R.flashMats) m.emissive.setRGB(0, 0, 0);
+    for (const k of ['energy', 'heat', 'kinetic']) R.shields[k].visible = false;
+    R.iceShell.visible = false; R.setWeapon(null);
+    R.coreMat.emissiveIntensity = Math.random() < 0.08 ? 3 : 0.2;
+    R.root.updateMatrixWorld(true);
+    this.damageFx(R, dt, now, 1);
+  }
+
+  // smoke from a hurt bot (a black column once it's down), sparks from torn-off sockets, scars easing in
+  damageFx(R, dt, now, inj) {
+    const ko = !!R.fall;
+    R.scarShow.soot += (R.scars.soot - R.scarShow.soot) * Math.min(1, dt * 2.5);
+    R.scarShow.blast += (R.scars.blast - R.scarShow.blast) * Math.min(1, dt * 6);
+    R.scarU.uSoot.value = R.scarShow.soot; R.scarU.uBlast.value = R.scarShow.blast;
+    R.scarU.uHeat.value = Math.max(0, 1 - (now - R.heatT) / 1800) ** 1.5;
+    const sockets = R.sockets();
+    const from = (k) => (k < sockets.length && Math.random() < 0.6 ? sockets[k] : ko ? R.chestWorld() : R.headWorld().add(new THREE.Vector3(-R.facing * 0.15, -0.35, 0)));
+    const rate = ko ? 80 : inj * 18;
+    let n = rate * dt; n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+    for (let q = 0; q < n; q++) {
+      const p = from((Math.random() * Math.max(1, sockets.length)) | 0);
+      this.smoke.emit(1, { pos: p, posJitter: ko ? 0.35 : 0.12, dir: new THREE.Vector3(0.12, 1, 0.06), spread: 0.15, speed: [0.6, ko ? 2.2 : 1.4], life: ko ? [2, 3.4] : [1.2, 2.2], size: ko ? [0.55, 0.95] : [0.3, 0.5], grow: ko ? 4.5 : 3.5, drag: 0.5, gravity: ko ? 0.9 : 0.5, ramp: 'soot' });
+    }
+    // a downed bot still burns a little
+    if (ko && Math.random() < dt * 30) this.fx.emit(2, { pos: R.chestWorld(), posJitter: 0.35, dir: new THREE.Vector3(0, 1, 0), spread: 0.2, speed: [0.5, 1.4], life: [0.25, 0.5], size: [0.14, 0.26], grow: 1.6, ramp: 'fire', drag: 0.8, gravity: 1.5 });
+    // exposed wiring spits sparks
+    const sp = dt * (sockets.length * 0.7 + inj * 1.5 + (ko ? 3 : 0));
+    if (Math.random() < sp) {
+      const p = sockets.length ? sockets[(Math.random() * sockets.length) | 0] : R.chestWorld();
+      this.burst(p, 'spark', 14, 4, { gravity: -9, drag: 0.6, size: [0.03, 0.06], life: [0.2, 0.5] });
+      this.light(p, 0x9fd0ff, 18, 120);
+    }
+  }
+
+  updateDebris(dt) {
+    for (const d of this.debris) {
+      if (d.rest) continue;
+      const m = d.mesh;
+      d.vel.y -= 9.8 * dt; m.position.addScaledVector(d.vel, dt);
+      m.rotation.x += d.spin.x * dt; m.rotation.y += d.spin.y * dt; m.rotation.z += d.spin.z * dt;
+      const ground = Math.abs(m.position.x) < RING + 0.5 && Math.abs(m.position.z) < RING + 0.5 ? 0.06 : -1.24;
+      if (m.position.y < ground) {
+        m.position.y = ground;
+        if (d.vel.y < -2) { d.vel.y *= -0.35; d.vel.x *= 0.6; d.vel.z *= 0.6; d.spin.multiplyScalar(0.5); this.burst(m.position, 'spark', 6, 3, { gravity: -9, size: [0.03, 0.05] }); }
+        else { d.rest = true; }
+      }
+    }
   }
 
   axeTrail(R) {
