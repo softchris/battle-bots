@@ -368,10 +368,10 @@ export function insertCheck(wf, { name, field, op, value, move, also = [] }) {
   }
   if (entry && kindOf(entry) === 'set' && !wf.nodes.some((n) => kindOf(n) === 'if' || kindOf(n) === 'switch')) entry = byName.get(next(wf, start.name, 0));
   const pos = entry ? [...entry.position] : start ? [start.position[0] + 200, start.position[1]] : [200, 0];
-  if (entry) for (const n of wf.nodes) if (n.position[0] >= pos[0] - 20) n.position = [n.position[0] + 200, n.position[1]];
+  if (entry) for (const n of wf.nodes) if (n.position[0] >= pos[0] - 20) n.position = [n.position[0] + 180, n.position[1]];
   const check = newNode('if', uniqueName(wf, name), [pos[0], pos[1]]);
   check.parameters.conditions.conditions = [condition(f.path, op, value), ...also.map(([p2, o2, v2]) => condition(p2, o2, v2))];
-  const m = newNode('set', uniqueName(wf, label), [pos[0] + 200, pos[1] - 170]);
+  const m = newNode('set', uniqueName(wf, label), [pos[0] + 180, pos[1] - 170]);
   setMove(m, move);
   // keep the new move clear of anything already above
   const clash = () => wf.nodes.some((o) => o !== m && Math.abs(o.position[0] - m.position[0]) < 150 && Math.abs(o.position[1] - m.position[1]) < 150);

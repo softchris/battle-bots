@@ -138,8 +138,8 @@ export class PlanEditor {
     if (k === 'code') sub = 'runs in n8n';
     const label = `<text class="name" x="${g.w / 2}" y="${g.h + 20}" text-anchor="middle">${esc(trim(k === 'trigger' ? 'Start' : n.name, 20))}</text>${sub ? `<text class="sub" x="${g.w / 2}" y="${g.h + 36}" text-anchor="middle">${esc(trim(sub, 24))}</text>` : ''}`;
     const portLabels = (k === 'if' || k === 'switch') ? g.ports.map((p) => `<text class="plabel ${p.label}" x="${p.x + 10}" y="${p.y - 6}">${esc(trim(p.label, 12))}</text>`).join('') : '';
-    const input = k === 'trigger' ? '' : `<rect class="inport" x="-4" y="${g.h / 2 - 7}" width="8" height="14" rx="2"/>`;
-    const ports = g.ports.map((p, i) => `<circle class="port" data-port="${i}" cx="${p.x}" cy="${p.y}" r="${this.readonly ? 4 : 6}"/>`).join('');
+    const input = `<rect class="inport" x="-4" y="${g.h / 2 - 7}" width="8" height="14" rx="2"/>`;
+    const ports = g.ports.map((p, i) => `<circle class="port" data-port="${i}" cx="${p.x}" cy="${p.y}" r="${this.readonly ? 4 : 7}">${this.readonly ? '' : '<title>Drag from here onto another node to connect them</title>'}</circle>`).join('');
     const tag = isMove ? (this.lit.error ? '' : `<text class="tag" x="${g.w / 2}" y="-10" text-anchor="middle">this turn</text>`) : isNext ? `<text class="tag next" x="${g.w / 2}" y="-10" text-anchor="middle">next turn</text>` : repeatTarget ? `<text class="tag rep" x="${g.w / 2}" y="-10" text-anchor="middle">repeats from here</text>` : '';
     return `<g class="${cls}" data-node="${esc(n.name)}" transform="translate(${x},${y})">${shape}${ic}${input}${ports}${portLabels}${label}${tag}</g>`;
   }
@@ -159,7 +159,7 @@ export class PlanEditor {
     const r = this.el.getBoundingClientRect(); if (!r.width || !this.wf) return;
     const b = this.bounds(), pad = 28;
     // big plans keep a readable size: they start at Start, and you drag to see the rest
-    const k = Math.max(this.readonly ? 0.3 : 0.72, Math.min(max, (r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h));
+    const k = Math.max(this.readonly ? 0.3 : 0.62, Math.min(max, (r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h));
     const x = b.w * k > r.width - pad * 2 ? pad - b.x * k : (r.width - b.w * k) / 2 - b.x * k;
     const y = b.h * k > r.height - pad * 2 ? pad - b.y * k : (r.height - b.h * k) / 2 - b.y * k;
     this.view = { k, x, y };
@@ -208,6 +208,18 @@ export class PlanEditor {
     const hits = () => this.wf.nodes.some((o) => o !== n && !o.type.endsWith('.stickyNote') && n.position[0] < o.position[0] + geometry(o).w + 40 && o.position[0] < n.position[0] + g.w + 40 && n.position[1] < o.position[1] + geometry(o).h + 50 && o.position[1] < n.position[1] + g.h + 50);
     for (let i = 0; i < 40 && hits(); i++) n.position[1] += 40;
   }
+  // The node at a canvas point: its box, its label underneath, and a margin around both, so drops don't have to be exact.
+  nodeAt(x, y, except = null) {
+    let best = null, bestD = Infinity;
+    for (const n of this.wf.nodes) {
+      if (n.name === except || n.type.endsWith('.stickyNote')) continue;
+      const g = geometry(n), [nx, ny] = n.position, m = 24;
+      if (x < nx - m || x > nx + g.w + m || y < ny - m || y > ny + g.h + 44) continue;
+      const d = Math.hypot(x - (nx + g.w / 2), y - (ny + g.h / 2));
+      if (d < bestD) { best = n; bestD = d; }
+    }
+    return best;
+  }
   deleteSelection() {
     if (!this.sel) return;
     if (this.sel.edge) connect(this.wf, this.sel.edge.from, this.sel.edge.output, null);
@@ -226,6 +238,7 @@ export class PlanEditor {
       if (port && nodeEl) {
         const n = this.node(nodeEl.dataset.node), p = geometry(n).ports[+port.dataset.port];
         drag = { type: 'wire', from: n.name, output: +port.dataset.port, x1: n.position[0] + p.x, y1: n.position[1] + p.y, moved: false };
+        this.el.classList.add('wiring');
       } else if (nodeEl) {
         const n = this.node(nodeEl.dataset.node);
         drag = { type: 'node', n, dx: cx - n.position[0], dy: cy - n.position[1], moved: false };
@@ -251,23 +264,24 @@ export class PlanEditor {
       } else if (drag.type === 'wire') {
         drag.moved = true;
         this.vp.querySelector('.temp').innerHTML = `<path class="wire" d="M${drag.x1},${drag.y1} L${cx},${cy}" marker-end="${this.marker}"/>`;
-        const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-node]');
+        const over = this.nodeAt(cx, cy, drag.from);
         this.vp.querySelectorAll('.node.drop').forEach((g) => g.classList.remove('drop'));
-        if (over && over.dataset.node !== drag.from) over.classList.add('drop');
+        if (over) this.vp.querySelector(`[data-node="${CSS.escape(over.name)}"]`)?.classList.add('drop');
       }
     });
     const end = (e) => {
       if (!drag) return;
       const d = drag; drag = null;
+      this.el.classList.remove('wiring');
       this.vp.querySelector('.temp').innerHTML = '';
       if (d.type === 'pan' && !d.moved) this.select(null);
       if (d.type === 'node' && d.moved) this.changed();
       if (d.type === 'wire' && d.moved) {
-        const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-node]');
-        const to = over && this.node(over.dataset.node);
-        if (to && to.name !== d.from && kindOf(to) !== 'trigger') connect(this.wf, d.from, d.output, to.name);
-        else if (!over) connect(this.wf, d.from, d.output, null);
-        this.changed();
+        // dropped on a node (or near it, its label included): connect. Dropped anywhere else: keep what was there.
+        const [ex, ey] = this.toCanvas(e.clientX, e.clientY);
+        const to = this.nodeAt(ex, ey, d.from);
+        if (to) { connect(this.wf, d.from, d.output, to.name); this.changed(); } // a line to Start: next turn starts over
+        else this.render();
       }
     };
     svg.addEventListener('pointerup', end);

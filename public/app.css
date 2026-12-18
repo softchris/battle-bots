@@ -105,6 +105,8 @@ body:not(.src-canvas) .alt { flex: 1; } body.src-canvas .alt { display: none; }
 .plan-editor .port { fill: #8a8494; stroke: #120d1d; stroke-width: 2; cursor: crosshair; }
 .plan-editor .port:hover { fill: var(--orange); r: 8; }
 .plan-editor .inport { fill: #8a8494; }
+.plan-editor.wiring .node:not(.drop) .shape { stroke: rgba(253,137,37,0.45); stroke-dasharray: 5 4; }
+.plan-editor.wiring svg { cursor: crosshair; }
 .plan-editor.readonly .port { cursor: default; }
 .plan-editor .node.sel .shape { stroke: #fff; stroke-width: 2.5; }
 .plan-editor .node.drop .shape { stroke: var(--orange); stroke-width: 3; }
@@ -121,6 +123,7 @@ body:not(.src-canvas) .alt { flex: 1; } body.src-canvas .alt { display: none; }
 .plan-editor.readonly .edge .hit { cursor: default; }
 .plan-editor .edge.on .line { stroke: var(--orange); stroke-width: 3; }
 .plan-editor .edge.sel .line { stroke: #fff; stroke-width: 3; }
+.plan-editor .temp { pointer-events: none; }
 .plan-editor .wire { fill: none; stroke: var(--orange); stroke-width: 2.5; stroke-dasharray: 5 4; }
 
 /* Inspector */
@@ -158,6 +161,7 @@ body:not(.src-canvas) .alt { flex: 1; } body.src-canvas .alt { display: none; }
 .uses span { font-family: var(--mono); font-size: .7rem; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,0.07); border-left: 3px solid var(--c, #8a8494); }
 .tip { background: rgba(253,137,37,0.08); border: 1px solid rgba(253,137,37,0.3); border-radius: .6rem; padding: 10px; font-size: .85rem; line-height: 1.45; }
 .tip .try-this { margin-top: 8px; }
+.tip .try-this button { white-space: normal; text-align: left; line-height: 1.35; padding: 8px 12px; }
 .recipe { margin: 8px 0 6px; padding-left: 18px; font-size: .8rem; line-height: 1.45; }
 .recipe li { margin-bottom: 3px; } .recipe b { font-weight: 500; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }

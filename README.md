@@ -4,9 +4,9 @@ Build workflows. Fight robots. Win glory.
 
 **Project page:** https://softchris.github.io/battle-bots/
 
-[![Watch the 58 s demo of n8n Battle Bots](docs/images/battle-bots-3d-poster-play.jpg)](https://softchris.github.io/battle-bots/#demo)
+[![Watch the 59 s demo of n8n Battle Bots](docs/images/battle-bots-demo-v4-poster-play.jpg)](https://softchris.github.io/battle-bots/#demo)
 
-**▶ Watch the demo (58 s, with sound):** [on the project page](https://softchris.github.io/battle-bots/#demo) or [open the MP4](docs/video/battle-bots-3d-demo.mp4).
+**▶ Watch the demo (59 s, with sound):** [on the project page](https://softchris.github.io/battle-bots/#demo) or [open the MP4](docs/video/battle-bots-demo-v4.mp4).
 
 Your n8n workflow **is** your bot. Every turn, the arena sends your workflow the game state, and your workflow replies with one action. Your robot then acts it out in a 3D boxing ring: it swings an axe, sprays fire, freezes its opponent or fires rockets, in front of a crowd that cheers it on. Fight your way through six enemy bots. Each one teaches a different piece of workflow logic. While the replay runs, the nodes that made each decision light up.
 
