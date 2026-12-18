@@ -17,7 +17,8 @@ import { runMatch, enemyController, builtinController, webhookController } from 
 import { ENEMIES, enemyById } from './src/enemies.js';
 import { PLAYERS } from './src/players.js';
 import { RULES, rulesView } from './src/engine.js';
-import { attachTrace, n8nConfig } from './src/n8n.js';
+import { attachTrace, n8nConfig, findWorkflow, createStarter, embedCheck } from './src/n8n.js';
+import { controllerFrom, evaluate, outputsOf } from './public/bot-engine.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC = join(ROOT, 'public');
@@ -40,7 +41,7 @@ async function readJson(req) {
   let raw = '';
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 1e5) throw new Error('Body too large');
+    if (raw.length > 5e5) throw new Error('Body too large');
   }
   return raw ? JSON.parse(raw) : {};
 }
@@ -59,6 +60,40 @@ function rewriteWebhook(url) {
 
 const publicEnemy = ({ decide, ...e }) => e;
 
+function checkWebhookUrl(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+    if (!/^https?:$/.test(url.protocol)) throw new Error();
+  } catch {
+    return { error: 'webhookUrl must be an http(s) URL' };
+  }
+  if (url.pathname.includes('/webhook-test/')) {
+    return { error: 'That is the test URL, which only answers once. Publish/activate the workflow and use the production URL (/webhook/...).' };
+  }
+  return { url };
+}
+
+// Send the bot one sample turn and report what it answers, so setup can show "your bot answered ...".
+async function handleTestBot(req, res) {
+  const body = await readJson(req);
+  const { url, error } = checkWebhookUrl(body.webhookUrl ?? '');
+  if (error) return send(res, 400, { error });
+  const bot = webhookController(rewriteWebhook(url.toString()), { timeoutMs: TIMEOUT });
+  const view = probeView();
+  const d = Math.max(1, Math.min(9, Number(body.distance) || 7));
+  view.distance = d; view.enemy.position = Math.min(9, view.you.position + d);
+  const t0 = Date.now();
+  try {
+    const reply = await bot({ ...view, probe: true });
+    const action = typeof reply === 'string' ? reply : reply?.action;
+    if (!action) throw new Error('reply has no "action" field: ' + JSON.stringify(reply).slice(0, 150));
+    send(res, 200, { ok: true, action, distance: d, ms: Date.now() - t0 });
+  } catch (err) {
+    send(res, 200, { ok: false, error: err.message, ms: Date.now() - t0 });
+  }
+}
+
 async function handleMatch(req, res) {
   const body = await readJson(req);
   const enemy = enemyById(body.enemy);
@@ -66,18 +101,16 @@ async function handleMatch(req, res) {
 
   let player, playerName;
   if (body.webhookUrl) {
-    let url;
-    try {
-      url = new URL(body.webhookUrl);
-      if (!/^https?:$/.test(url.protocol)) throw new Error();
-    } catch {
-      return send(res, 400, { error: 'webhookUrl must be an http(s) URL' });
-    }
-    if (url.pathname.includes('/webhook-test/')) {
-      return send(res, 400, { error: 'That is the test URL, which only answers once. Publish/activate the workflow and use the production URL (/webhook/...).' });
-    }
+    const { url, error } = checkWebhookUrl(body.webhookUrl);
+    if (error) return send(res, 400, { error });
     player = webhookController(rewriteWebhook(url.toString()), { timeoutMs: TIMEOUT });
     playerName = body.playerName?.slice(0, 40) || 'Your bot';
+  } else if (body.workflow && Array.isArray(body.workflow.nodes)) {
+    // a bot built on the in-game canvas: n8n workflow JSON, run by the same engine as the canvas preview
+    const check = evaluate(body.workflow, probeView());
+    if (check.error && !check.path.length) return send(res, 400, { error: check.error });
+    player = controllerFrom(body.workflow);
+    playerName = String(body.workflow.name || 'Your bot').slice(0, 40);
   } else if (body.builtin && PLAYERS[body.builtin]) {
     player = builtinController(body.builtin);
     playerName = `${body.builtin} (built-in)`;
@@ -102,12 +135,22 @@ async function handleMatch(req, res) {
     names: [playerName, enemy.name],
     stats: [{}, enemy.stats ?? {}],
     seed,
-    meta: { enemy: enemy.id, mode: body.webhookUrl ? 'webhook' : 'builtin' },
+    meta: { enemy: enemy.id, mode: body.webhookUrl ? 'webhook' : body.workflow ? 'canvas' : 'builtin' },
   });
   replay.id = id;
-  replay.trace = body.webhookUrl ? await attachTrace(replay, n8n).catch((e) => ({ ok: false, reason: e.message })) : { ok: false, reason: 'Built-in bot' };
-  await writeFile(join(REPLAYS, `${id}.json`), JSON.stringify(replay));
+  if (body.workflow) { replay.workflow = canvasGraph(body.workflow); replay.trace = { ok: true }; }
+  else replay.trace = body.webhookUrl ? await attachTrace(replay, n8n).catch((e) => ({ ok: false, reason: e.message })) : { ok: false, reason: 'Built-in bot' };
+  if (body.save !== false) await writeFile(join(REPLAYS, `${id}.json`), JSON.stringify(replay));
   send(res, 200, replay);
+}
+
+// The same graph shape the n8n trace gives, so the replay viewer draws canvas bots and n8n bots alike.
+function canvasGraph(wf) {
+  return {
+    name: wf.name,
+    nodes: wf.nodes.filter((n) => !n.type.endsWith('.stickyNote')).map((n) => ({ name: n.name, type: n.type.split('.').pop(), position: n.position, disabled: !!n.disabled, outputs: outputsOf(n) })),
+    connections: Object.entries(wf.connections ?? {}).flatMap(([from, c]) => (c.main ?? []).flatMap((outs, output) => (outs ?? []).map((o) => ({ from, to: o.node, output })))),
+  };
 }
 
 function probeView() {
@@ -127,10 +170,30 @@ const server = createServer(async (req, res) => {
         enemies: ENEMIES.map(publicEnemy),
         builtins: Object.keys(PLAYERS),
         rules: RULES,
+        rulesView: rulesView(),
         n8n: { highlighting: !!n8n, publicUrl: n8n?.publicUrl ?? null },
       });
     }
+    const q = new URL(req.url, 'http://x').searchParams;
+    if (req.method === 'GET' && pathname === '/api/bot') {
+      const { url, error } = checkWebhookUrl(q.get('webhookUrl') ?? '');
+      if (error) return send(res, 400, { error });
+      return send(res, 200, await findWorkflow(n8n, url.toString()).catch((e) => ({ ok: false, reason: e.message })));
+    }
+    if (req.method === 'POST' && pathname === '/api/bot/test') return await handleTestBot(req, res);
+    if (req.method === 'POST' && pathname === '/api/bot/starter') {
+      try {
+        const starter = JSON.parse(await readFile(join(ROOT, 'n8n', 'starter-bot.json'), 'utf8'));
+        return send(res, 200, await createStarter(n8n, starter));
+      } catch (e) {
+        return send(res, 502, { error: e.message });
+      }
+    }
+    if (req.method === 'GET' && pathname === '/api/n8n/embed') {
+      return send(res, 200, await embedCheck(n8n, (q.get('origin') ?? '').replace(/\/+$/, '')));
+    }
     if (req.method === 'POST' && pathname === '/api/match') return await handleMatch(req, res);
+    if (req.method === 'GET' && pathname === '/starter-bot.json') return send(res, 200, await readFile(join(ROOT, 'n8n', 'starter-bot.json')), 'application/json; charset=utf-8');
     const replayMatch = pathname.match(/^\/api\/replays\/([a-z0-9-]{1,40})$/i);
     if (req.method === 'GET' && replayMatch) {
       try {

@@ -12,6 +12,15 @@ Your n8n workflow **is** your bot. Every turn, the arena sends your workflow the
 
 ![The knockout: an uppercut from your bot sends the Mimic over the ropes](docs/images/arena-3d-knockout.jpg)
 
+## How you play
+
+1. **Build your bot.** The game opens on your bot: a small n8n-style workflow on a canvas, one IF and two moves to start. **Moves** (Advance, Axe, Flame, Frost, Laser, Rocket, shields, Recharge) each take one turn. **IF and Switch checks** look at the game (distance, your energy, whether they're frozen…) and pick the path without using a turn. Arrows decide what happens next turn; an arrow back up the plan repeats that part. Drag, connect and edit nodes, and use **Try a turn** to see which move your bot picks.
+2. **Read the scouting report.** The panel on the right says how the next opponent fights and what it uses, and gives one change to make to your plan, which you can apply with one click or make yourself. The game gets harder a step at a time: you start with Advance, Laser and one IF, each opponent unlocks a few more moves and fields, and each lesson is one change (add a check, or change one), so your plan grows one idea per fight. **Unlock all (booth mode)** in the opponent menu opens everything.
+3. **Ready: fight.** Your plan runs on the left, lighting up the nodes each turn takes, while the robots fight on the right. On the final blow the plan slides away and the knockout gets the whole screen.
+4. **Back on your bot, with a debrief.** Win or lose, you land back on the canvas. The debrief points at the node to change ("Axe missed 6 times at distance 2 to 3: change the number in Close?"), and the next opponent is already picked (a menu at the top lets you choose another). Every change re-runs the same fight with the same seed, so you see straight away whether it helped: *Before: lost on turn 14 → Now: won on turn 12*.
+
+Your bot is stored as real n8n workflow JSON. **Export to n8n** turns it into a workflow (Arena Trigger → a Code node that runs your plan → Respond to Webhook) that you can paste into n8n, publish, and keep building on, for example with an AI Agent. Bots that already live in n8n still work: choose **runs in n8n** next to the bot's name and paste the production webhook URL.
+
 The game is single player for now. Multiplayer comes next, and can reuse the engine and the replay format as they are.
 
 ## The 3D arena
@@ -44,8 +53,9 @@ Requires Node 20+ and an n8n instance (local, self-hosted or Cloud).
 node server.js                      # arena on http://localhost:3000
 ```
 
-1. In n8n, import `n8n/starter-bot.json`, then activate it (or **Publish** it, in n8n 2.x).
-2. Open http://localhost:3000, paste the **production** webhook URL (`.../webhook/battle-bot`), and press **Battle**.
+Open http://localhost:3000, build your bot on the canvas and press **Ready**. No n8n is needed for that.
+
+To fight with a bot that runs in n8n: import `n8n/starter-bot.json` (or a bot you exported from the game), activate it (**Publish** in n8n 2.x), choose **runs in n8n** next to the bot's name, and paste the **production** webhook URL (`.../webhook/battle-bot`).
 
 To turn on node highlighting, give the arena read access to your n8n:
 
@@ -55,7 +65,7 @@ N8N_API_URL=http://localhost:5678 N8N_API_KEY=<key from n8n > Settings > n8n API
 
 The key needs the `workflow:read` and `execution:read` scopes. n8n must save successful executions (that's the default).
 
-No n8n available? Choose **Built-in bot** in the arena to watch the reference strategies fight.
+Choose **built-in bot** next to the bot's name to watch the reference strategies fight.
 
 ## Quick start (Docker)
 
@@ -126,20 +136,22 @@ Damage rolls are seeded, so the same seed with the same bots always replays the 
 
 ## The campaign
 
-| # | Enemy | Lesson |
-|---|---|---|
-| 1 | Training Dummy | The webhook contract. The starter workflow already wins. |
-| 2 | Plinker | Energy. Plinker runs the same logic as your starter bot, so you're beating yourself. |
-| 3 | Turtle | Picking the right weapon: its energy shield stops lasers and rockets, nothing else |
-| 4 | Berserker | Keeping your distance: a Switch on distance, retreat, and frost to stop it advancing |
-| 5 | The Accountant | Combining conditions: your energy, theirs, and the weapon they used last |
-| 6 | The Mimic (boss) | Unpredictability: use history, a Code node or an AI agent |
+| # | Enemy | Unlocks | The one change that beats it |
+|---|---|---|---|
+| 1 | Training Dummy | Advance, Laser, IF on `distance` | None: the starter plan wins |
+| 2 | Plinker | Recharge, `you.energy` | Add *Low on energy? → Recharge* |
+| 3 | Turtle | Flame, Axe | Change your laser check to *Flame range? (distance ≤ 2) → Flame* |
+| 4 | Berserker | Frost, Retreat, `enemy.frozen` | Add *Frost range? (distance ≤ 4, energy ≥ 15) → Frost* |
+| 5 | The Accountant | Rocket, Heat shield, `enemy.lastAction` | Add *Frozen? → Laser* |
+| 6 | The Mimic (boss) | Switch, the other shields, every field | No fixed answer: use history, a Switch, or export and add a Code node or an AI Agent |
+
+`npm test` checks that the plan you'd have after each lesson beats that opponent.
 
 ## Balance testing
 
 ```bash
 npm run balance      # every reference strategy vs every enemy, 300 seeded matches each
-npm test             # engine rules
+npm test             # engine rules, canvas bots, and a check that every scouting recipe wins
 ```
 
 The balance script checks the campaign design goals:
@@ -163,7 +175,10 @@ src/lookahead.js     the Mimic's brain: one-turn lookahead against a model of yo
 src/players.js       reference player strategies (balance test and built-in bots)
 src/arena.js         runs a match between two controllers and produces a replay
 src/n8n.js           reads executions from the n8n API to find which nodes ran
-public/index.html    replay viewer: 3D arena by default, 2D lane one click away
+public/index.html    the game page: build screen and fight screen
+public/app.js        the game flow: try a turn, re-runs, fights, debrief and scouting
+public/editor.js     the canvas editor (SVG), also used read-only on the fight screen
+public/bot-engine.js runs a canvas bot (n8n workflow JSON) in the browser and on the server; export to n8n
 public/arena3d.js    the 3D arena (Three.js from a CDN): ring, crowd, robots, weapons, shields, damage, knockouts
 public/sfx.js        the arena's sound, synthesised with the Web Audio API
 n8n/starter-bot.json starter workflow (one IF node)

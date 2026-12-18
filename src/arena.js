@@ -21,6 +21,7 @@ export async function runMatch({ controllers, names, seed = Date.now(), stats = 
     const event = resolveTurn(match, replies.map((r) => r.action), rng);
     event.bots.forEach((b, i) => {
       b.executionId = replies[i].executionId ?? null;
+      if (replies[i].nodesRun) b.nodesRun = replies[i].nodesRun;
       b.ms = replies[i].ms ?? null;
       if (replies[i].error) b.error = replies[i].error;
     });
@@ -57,7 +58,12 @@ function normaliseReply(reply) {
   if (Array.isArray(reply)) reply = reply[0]; // n8n sometimes wraps items in an array
   if (reply && typeof reply === 'object') {
     const body = reply.json ?? reply;
-    return { action: body.action ?? null, executionId: body.executionId != null ? String(body.executionId) : null };
+    return {
+      action: body.action ?? null,
+      executionId: body.executionId != null ? String(body.executionId) : null,
+      ...(Array.isArray(body.nodesRun) ? { nodesRun: body.nodesRun } : {}),
+      ...(body.error ? { error: body.error } : {}),
+    };
   }
   return { action: null, error: 'Empty reply' };
 }
