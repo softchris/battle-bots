@@ -1154,7 +1154,7 @@ export class Arena3D {
       }
       this.camera.position.lerp(want, u < 0.1 ? 0.25 : 0.07);
       this.controls.target.lerp(com.clone().setY(Math.max(0.4, com.y)), 0.12);
-      const fs = this.followSpot; fs.position.set(com.x * 0.6, 12, 3); fs.target.position.copy(com); fs.intensity += ((F?.off ? (F.landed ? 140 : 70) : 0) - fs.intensity) * 0.05;
+      const fs = this.followSpot; fs.position.set(com.x * 0.6, 12, 3); fs.target.position.copy(com); fs.intensity += ((F?.off ? (F.landed ? 230 : 80) : 0) - fs.intensity) * 0.05;
     } else if (this.intro && idle) {
       // wide on the walk-out, in close for the warm-up, back to the fight framing at the bell
       const t = this.intro.t, a = -0.28 + 0.28 * eio(clamp01(t / 5));
