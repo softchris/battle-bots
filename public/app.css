@@ -251,3 +251,4 @@ body.finale .arena:hover .playback { opacity: 1; }
 .pal .new { font-style: normal; font-family: var(--mono); font-size: .6rem; color: #140f20; background: var(--amber); border-radius: 99px; padding: 0 5px; margin-left: 3px; vertical-align: 1px; }
 .unlocks { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .unlocks .label { margin: 0 4px 0 0; }
+.unlocks code { font-size: .72rem; color: #140f20; background: var(--amber); border-radius: 99px; padding: 1px 8px; }

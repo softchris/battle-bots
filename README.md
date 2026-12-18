@@ -142,8 +142,8 @@ Damage rolls are seeded, so the same seed with the same bots always replays the 
 | 2 | Plinker | Recharge, `you.energy` | Add *Low on energy? → Recharge* |
 | 3 | Turtle | Flame, Axe | Change your laser check to *Flame range? (distance ≤ 2) → Flame* |
 | 4 | Berserker | Frost, Retreat, `enemy.frozen` | Add *Frost range? (distance ≤ 4, energy ≥ 15) → Frost* |
-| 5 | The Accountant | Rocket, shields, `enemy.lastAction` and more | Add *Frozen? → Laser* |
-| 6 | The Mimic (boss) | Switch, every field | No fixed answer: use history, a Switch, or export and add a Code node or an AI Agent |
+| 5 | The Accountant | Rocket, Heat shield, `enemy.lastAction` | Add *Frozen? → Laser* |
+| 6 | The Mimic (boss) | Switch, the other shields, every field | No fixed answer: use history, a Switch, or export and add a Code node or an AI Agent |
 
 `npm test` checks that the plan you'd have after each lesson beats that opponent.
 
