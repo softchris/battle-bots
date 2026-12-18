@@ -1,8 +1,10 @@
 # One command for the booth or a laptop: n8n + the arena, on the same machine. No conference Wi-Fi needed.
 #   1. docker compose up -d
-#   2. Open n8n (http://localhost:5678), create your account, import n8n/starter-bot.json, activate/publish it
-#   3. n8n > Settings > n8n API > create a key, put it in .env as N8N_API_KEY=..., then: docker compose up -d arena
-#   4. Open the arena (http://localhost:3000) and paste http://localhost:5678/webhook/battle-bot
+#   2. Open the arena (http://localhost:3000), build your bot on the canvas and press Ready. No n8n account needed.
+# Optional, for bots that run in n8n (exported from the game, or n8n/starter-bot.json):
+#   3. Open n8n (http://localhost:5678), create your account, import the workflow and publish/activate it
+#   4. n8n > Settings > n8n API > create a key, put it in .env as N8N_API_KEY=..., then: docker compose up -d arena
+#   5. In the arena choose "runs in n8n" next to your bot's name and paste its production webhook URL
 #
 # Ports: the arena defaults to 3000 and n8n to 5678. Change either from the terminal or in .env:
 #   ARENA_PORT=8080 docker compose up -d
