@@ -1,0 +1,161 @@
+// n8n Battle Bots arena server. No dependencies: `node server.js`.
+//
+// Env:
+//   PORT              default 3000
+//   N8N_API_URL       e.g. http://localhost:5678   (enables node highlighting)
+//   N8N_API_KEY       n8n > Settings > n8n API
+//   N8N_PUBLIC_URL    URL of n8n as the browser sees it, for "open in n8n" links (defaults to N8N_API_URL)
+//   N8N_INTERNAL_URL  if the arena runs in Docker, rewrite localhost webhook URLs to this, e.g. http://n8n:5678
+//   TURN_TIMEOUT_MS   default 3000
+
+import { createServer } from 'node:http';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runMatch, enemyController, builtinController, webhookController } from './src/arena.js';
+import { ENEMIES, enemyById } from './src/enemies.js';
+import { PLAYERS } from './src/players.js';
+import { RULES } from './src/engine.js';
+import { attachTrace, n8nConfig } from './src/n8n.js';
+
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const PUBLIC = join(ROOT, 'public');
+const REPLAYS = join(ROOT, 'replays');
+const PORT = Number(process.env.PORT ?? 3000);
+const TIMEOUT = Number(process.env.TURN_TIMEOUT_MS ?? 3000);
+const n8n = n8nConfig();
+if (n8n) n8n.publicUrl = process.env.N8N_PUBLIC_URL?.replace(/\/+$/, '') ?? n8n.url;
+
+await mkdir(REPLAYS, { recursive: true });
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+
+const send = (res, status, body, type = 'application/json') => {
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+  res.end(type === 'application/json' ? JSON.stringify(body) : body);
+};
+
+async function readJson(req) {
+  let raw = '';
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 1e5) throw new Error('Body too large');
+  }
+  return raw ? JSON.parse(raw) : {};
+}
+
+function rewriteWebhook(url) {
+  const internal = process.env.N8N_INTERNAL_URL;
+  if (!internal) return url;
+  const u = new URL(url);
+  if (['localhost', '127.0.0.1', '0.0.0.0'].includes(u.hostname)) {
+    const target = new URL(internal);
+    u.protocol = target.protocol;
+    u.host = target.host;
+  }
+  return u.toString();
+}
+
+const publicEnemy = ({ decide, ...e }) => e;
+
+async function handleMatch(req, res) {
+  const body = await readJson(req);
+  const enemy = enemyById(body.enemy);
+  if (!enemy) return send(res, 400, { error: `Unknown enemy "${body.enemy}"` });
+
+  let player, playerName;
+  if (body.webhookUrl) {
+    let url;
+    try {
+      url = new URL(body.webhookUrl);
+      if (!/^https?:$/.test(url.protocol)) throw new Error();
+    } catch {
+      return send(res, 400, { error: 'webhookUrl must be an http(s) URL' });
+    }
+    if (url.pathname.includes('/webhook-test/')) {
+      return send(res, 400, { error: 'That is the test URL, which only answers once. Publish/activate the workflow and use the production URL (/webhook/...).' });
+    }
+    player = webhookController(rewriteWebhook(url.toString()), { timeoutMs: TIMEOUT });
+    playerName = body.playerName?.slice(0, 40) || 'Your bot';
+  } else if (body.builtin && PLAYERS[body.builtin]) {
+    player = builtinController(body.builtin);
+    playerName = `${body.builtin} (built-in)`;
+  } else {
+    return send(res, 400, { error: 'Send webhookUrl, or builtin (one of: ' + Object.keys(PLAYERS).join(', ') + ')' });
+  }
+
+  // A quick probe so a wrong URL fails fast with a clear message instead of 40 timeouts.
+  if (body.webhookUrl) {
+    try {
+      const probe = await player({ ...probeView(), probe: true });
+      if (!probe?.action && typeof probe !== 'string') throw new Error('reply has no "action" field: ' + JSON.stringify(probe).slice(0, 150));
+    } catch (err) {
+      return send(res, 502, { error: `Could not get an action from your webhook: ${err.message}` });
+    }
+  }
+
+  const id = randomUUID().slice(0, 8);
+  const seed = body.seed ?? `${id}`;
+  const replay = await runMatch({
+    controllers: [player, enemyController(enemy.id)],
+    names: [playerName, enemy.name],
+    stats: [{}, enemy.stats ?? {}],
+    seed,
+    meta: { enemy: enemy.id, mode: body.webhookUrl ? 'webhook' : 'builtin' },
+  });
+  replay.id = id;
+  replay.trace = body.webhookUrl ? await attachTrace(replay, n8n).catch((e) => ({ ok: false, reason: e.message })) : { ok: false, reason: 'Built-in bot' };
+  await writeFile(join(REPLAYS, `${id}.json`), JSON.stringify(replay));
+  send(res, 200, replay);
+}
+
+function probeView() {
+  return {
+    turn: 0, maxTurns: RULES.maxTurns, distance: 7,
+    you: { hp: 100, maxHp: 100, energy: 50, position: 1, lastAction: null, history: [] },
+    enemy: { hp: 100, maxHp: 100, energy: 50, position: 8, lastAction: null, history: [] },
+    rules: { laneLength: RULES.laneLength, laserRange: RULES.actions.laser.range, heavyRange: RULES.actions.heavy.range, costs: Object.fromEntries(Object.entries(RULES.actions).map(([k, v]) => [k, v.cost])) },
+  };
+}
+
+const server = createServer(async (req, res) => {
+  try {
+    const { pathname } = new URL(req.url, 'http://x');
+    if (req.method === 'GET' && pathname === '/api/config') {
+      return send(res, 200, {
+        enemies: ENEMIES.map(publicEnemy),
+        builtins: Object.keys(PLAYERS),
+        rules: RULES,
+        n8n: { highlighting: !!n8n, publicUrl: n8n?.publicUrl ?? null },
+      });
+    }
+    if (req.method === 'POST' && pathname === '/api/match') return await handleMatch(req, res);
+    const replayMatch = pathname.match(/^\/api\/replays\/([a-z0-9-]{1,40})$/i);
+    if (req.method === 'GET' && replayMatch) {
+      try {
+        return send(res, 200, JSON.parse(await readFile(join(REPLAYS, `${replayMatch[1]}.json`), 'utf8')));
+      } catch {
+        return send(res, 404, { error: 'Replay not found' });
+      }
+    }
+    if (req.method === 'GET') {
+      const file = normalize(join(PUBLIC, pathname === '/' || pathname.startsWith('/r/') ? 'index.html' : pathname));
+      if (!file.startsWith(PUBLIC)) return send(res, 403, 'Forbidden', 'text/plain');
+      try {
+        return send(res, 200, await readFile(file), TYPES[extname(file)] ?? 'application/octet-stream');
+      } catch {
+        return send(res, 404, 'Not found', 'text/plain');
+      }
+    }
+    send(res, 405, { error: 'Method not allowed' });
+  } catch (err) {
+    console.error(err);
+    send(res, 500, { error: err.message });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`n8n Battle Bots arena on http://localhost:${PORT}`);
+  console.log(n8n ? `Node highlighting on (n8n API: ${n8n.url})` : 'Node highlighting off: set N8N_API_URL and N8N_API_KEY to turn it on');
+});

@@ -1,0 +1,135 @@
+{
+  "name": "Battle Bot: Starter",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Your battle bot\nEvery turn the arena POSTs the game state to **Arena Trigger**. Reply with one action:\n`advance` `retreat` `laser` `heavy` `shield` `recharge`\n\nThe state is in `$json.body`: `distance`, `you.hp`, `you.energy`, `enemy.lastAction`, `enemy.history`...\n\nThis starter beats the Training Dummy. To beat the Plinker, think about what happens when you run out of energy.\n\n**Keep `executionId` in the reply**: the arena uses it to light up the nodes that ran.",
+        "height": 340,
+        "width": 420
+      },
+      "id": "5b1f3c1e-0d0a-4f7e-9c11-0b4d6a1e0001",
+      "name": "How it works",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-520, -200]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "battle-bot",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5b1f3c1e-0d0a-4f7e-9c11-0b4d6a1e0002",
+      "name": "Arena Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "7d0e4c2a-61b3-4f2e-8a7d-0b4d6a1e0b07"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "5b1f3c1e-0d0a-4f7e-9c11-0b4d6a1e0010",
+              "leftValue": "={{ $json.body.distance }}",
+              "rightValue": "={{ $json.body.rules.laserRange }}",
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5b1f3c1e-0d0a-4f7e-9c11-0b4d6a1e0003",
+      "name": "In laser range?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5b1f3c1e-0d0a-4f7e-9c11-0b4d6a1e0011",
+              "name": "action",
+              "value": "laser",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5b1f3c1e-0d0a-4f7e-9c11-0b4d6a1e0004",
+      "name": "Fire laser",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [500, -100]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5b1f3c1e-0d0a-4f7e-9c11-0b4d6a1e0012",
+              "name": "action",
+              "value": "advance",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5b1f3c1e-0d0a-4f7e-9c11-0b4d6a1e0005",
+      "name": "Advance",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [500, 100]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"action\": \"{{ $json.action }}\",\n  \"executionId\": \"{{ $execution.id }}\"\n}",
+        "options": {}
+      },
+      "id": "5b1f3c1e-0d0a-4f7e-9c11-0b4d6a1e0006",
+      "name": "Send action",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [760, 0]
+    }
+  ],
+  "connections": {
+    "Arena Trigger": {
+      "main": [[{ "node": "In laser range?", "type": "main", "index": 0 }]]
+    },
+    "In laser range?": {
+      "main": [
+        [{ "node": "Fire laser", "type": "main", "index": 0 }],
+        [{ "node": "Advance", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fire laser": {
+      "main": [[{ "node": "Send action", "type": "main", "index": 0 }]]
+    },
+    "Advance": {
+      "main": [[{ "node": "Send action", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "pinData": {}
+}
