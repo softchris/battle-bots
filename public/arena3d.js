@@ -413,6 +413,8 @@ class Robot {
 // The arena
 // ---------------------------------------------------------------------------------------------
 const INTRO = 8.4; // seconds
+// the axe doesn't swing the same way twice in a row: a chop, a rising uppercut, and tennis-style forehand and backhand sweeps
+const AXE_STYLES = ['overhead', 'forehand', 'uppercut', 'backhand'];
 export class Arena3D {
   static TURN_MS = 1900;
   static INTRO_MS = INTRO * 1000;
@@ -828,7 +830,8 @@ export class Arena3D {
       const wpn = WEAPON_OF[b.action];
       if (wpn) {
         at(0.25, () => me.setWeapon(wpn));
-        at(0.6, () => (me.anim = { kind: 'attack', weapon: wpn, t0: this.turnT, reach: b.attack !== 'out-of-range' && wpn === 'axe' }));
+        const style = wpn !== 'axe' ? null : koSide[1 - i] ? 'uppercut' : AXE_STYLES[(ev.turn * 3 + i) % AXE_STYLES.length];
+        at(0.6, () => { me.axeStyle = style; me.anim = { kind: 'attack', weapon: wpn, style, t0: this.turnT, reach: b.attack !== 'out-of-range' && wpn === 'axe' }; });
         const outcome = b.attack, dmg = b.damageDealt, shieldKind = { 'energy-shield': 'energy', 'heat-shield': 'heat', 'kinetic-shield': 'kinetic' }[other.action];
         const land = () => {
           this.impact(i, wpn, outcome, dmg, shieldKind);
@@ -883,7 +886,7 @@ export class Arena3D {
   knockout(R, A, cause) {
     const dir = Math.sign(R.x - A.x) || -R.facing;
     R.burning = false; R.frozen = false; R.shield = null; R.anim = null;
-    this.startFall(R, dir, false, cause === 'none' || cause === 'burn' ? 0.45 : cause === 'rocket' ? 1.15 : 1);
+    this.startFall(R, dir, false, cause === 'none' || cause === 'burn' ? 0.45 : cause === 'rocket' ? 1.15 : 1, cause === 'axe' && A.axeStyle === 'uppercut');
     this.slowmo = { t0: this.realT, R };
     if (!this.followSpot) { this.followSpot = new THREE.SpotLight(0xfff1dc, 0, 30, 0.32, 0.6, 1.2); this.scene.add(this.followSpot, this.followSpot.target); }
     this.cine = { R, A, t0: this.realT };
@@ -899,14 +902,14 @@ export class Arena3D {
     this.winner = this.robots.every((b) => b.fall) ? 'draw' : winner;
   }
 
-  startFall(R, dir, quiet, power = 1) {
+  startFall(R, dir, quiet, power = 1, launch = false) {
     const C = 1.66; // centre of mass above the feet
     const off = (dir > 0 ? RING - R.x : R.x + RING) < 2.6 && power > 0.6; // close to the ropes: over the top
     const p = new THREE.Vector3(R.x, C, 0);
     let v, w;
     if (off) {
-      const T = 1.64, land = dir * 9.9;
-      v = new THREE.Vector3((land - R.x) / T, 6.5, 0); w = -dir * (TAU + Math.PI / 2) / T;
+      const T = launch ? 1.9 : 1.64, land = dir * 9.9;
+      v = new THREE.Vector3((land - R.x) / T, launch ? 7.7 : 6.5, 0); w = -dir * (TAU + Math.PI / 2) / T;
     } else {
       v = new THREE.Vector3(dir * 3.4 * power, 3.2 + 1.2 * power, 0); w = -dir * (Math.PI / 2) / 1.0;
     }
@@ -967,7 +970,7 @@ export class Arena3D {
   puff(pos, ramp, n) { this.smoke.emit(n, { pos, ramp, speed: [0.4, 1.4], spread: 1, dir: new THREE.Vector3(0, 1, 0), life: [0.8, 1.6], size: [0.5, 0.9], grow: 3, drag: 1.2, gravity: 0.6, posJitter: 0.3 }); }
   light(pos, color, intensity, life) { const L = new THREE.PointLight(color, intensity * 0.6, 9, 2); L.position.copy(pos); this.scene.add(L); this.transients.push({ mesh: L, t0: this.now, life: life / this.turnSpeed, light: intensity }); }
 
-  hurt(R, k) { R.hurtT = this.now; R.hurtK = k; }
+  hurt(R, k) { R.hurtT = this.now; R.hurtK = k; if (!k || k < 0.6) R.hitStyle = null; }
 
   recharge(R) {
     for (let k = 0; k < 3; k++) {
@@ -1060,8 +1063,13 @@ export class Arena3D {
     }
     const halved = outcome === 'halved';
     if (halved) { if (B.shield) B.shield.hitT = this.now; this.burst(shieldAt, 'spark', 45, 8, { dir: new THREE.Vector3(-A.facing, 0.5, 0), spread: 0.8, gravity: -9, drag: 0.6 }); this.light(shieldAt, 0xdfe8ff, 30, 220); }
+    B.hitStyle = null;
     // the hit itself, by weapon
-    if (wpn === 'axe') { this.burst(hit, 'spark', 60, 9, { dir: new THREE.Vector3(A.facing, 0.6, 0), spread: 0.9, gravity: -9, drag: 0.6, size: [0.035, 0.08] }); this.light(hit, 0xffd8a0, 45, 220); this.shake = Math.max(this.shake, halved ? 0.2 : 0.35); }
+    if (wpn === 'axe') {
+      const st = A.axeStyle, d = st === 'uppercut' ? new THREE.Vector3(A.facing * 0.5, 1.3, 0) : st === 'forehand' ? new THREE.Vector3(A.facing * 0.7, 0.3, -1) : st === 'backhand' ? new THREE.Vector3(A.facing * 0.7, 0.3, 1) : new THREE.Vector3(A.facing, 0.6, 0);
+      this.burst(hit, 'spark', 60, 9, { dir: d, spread: 0.8, gravity: -9, drag: 0.6, size: [0.035, 0.08] }); this.light(hit, 0xffd8a0, 45, 220); this.shake = Math.max(this.shake, halved ? 0.2 : 0.35);
+      B.hitStyle = st;
+    }
     if (wpn === 'laser') { this.burst(hit, 'spark', 45, 6); this.burst(hit, 'energy', 30, 3); this.light(hit, A.palette.accent, 70, 220); this.shake = Math.max(this.shake, 0.1); }
     if (wpn === 'frost') { this.iceBurst(hit, A.facing); }
     if (wpn === 'flame') { B.burning = true; }
@@ -1181,7 +1189,7 @@ export class Arena3D {
     let x = R.x, lean = 0, bob = Math.sin(T * 2.2 + R.facing) * 0.025, walk = 0;
     const L = R.legs, Ar = R.arms;
     // guard stance by default
-    let sh0 = -0.9, el0 = -1.3, sh1 = -0.8, el1 = -1.4, spine = 0.06, armTwist = 0;
+    let sh0 = -0.9, el0 = -1.3, sh1 = -0.8, el1 = -1.4, spine = 0.06, armTwist = 0, twist = 0, crouchA = 0, rise = 0;
     // damage: hurt bots limp, walk slower and sag
     const hpFrac = clamp01((R.hp ?? 100) / (R.maxHp ?? 100));
     const inj = clamp01((0.65 - hpFrac) / 0.65);
@@ -1195,12 +1203,26 @@ export class Arena3D {
     if (a?.kind === 'attack') {
       const u = tt - a.t0;
       if (a.weapon === 'axe') {
-        const wind = eo(seg(u, 0, 0.22)), chop = eio(seg(u, 0.22, 0.34)), back = seg(u, 0.55, 0.85);
-        sh0 = -0.9 - wind * 2.3 + chop * 3.4 - back * 0.2; el0 = -1.3 + wind * 1.1 - chop * 0.9; spine = 0.06 - wind * 0.25 + chop * 0.45;
+        const wind = eo(seg(u, 0, 0.22)), chop = eio(seg(u, 0.22, 0.34)), back = seg(u, 0.55, 0.85), rel = 1 - eio(back);
+        if (a.style === 'uppercut') {
+          // drop low with the blade down and back, then drive up through the target, rising onto the toes
+          sh0 = -0.9 + wind * 1.5 - chop * 3.9 * rel + (1 - rel) * 0; el0 = -1.3 + wind * 1.0 + chop * 0.3;
+          spine = 0.06 + wind * 0.45 - chop * 0.55; crouchA = wind * (1 - chop) * 0.45; rise = chop * rel * 0.18;
+          lean = -chop * 0.18 * rel;
+        } else if (a.style === 'forehand' || a.style === 'backhand') {
+          // a flat swing: the torso coils away, then uncoils through the hit like a tennis stroke
+          const sgn = a.style === 'forehand' ? 1 : -1;
+          twist = sgn * (0.95 * wind - 1.75 * chop) * rel;
+          sh0 = -1.35 * Math.max(wind, chop) * rel - 0.9 * (1 - Math.max(wind, chop) * rel); el0 = -1.3 + 1.05 * Math.max(wind, chop) * rel;
+          armTwist = sgn * (-0.9 * wind + 1.1 * chop) * rel; spine = 0.1; crouchA = 0.18 * Math.max(wind, chop) * rel;
+          lean = chop * 0.1 * rel;
+        } else {
+          sh0 = -0.9 - wind * 2.3 + chop * 3.4 - back * 0.2; el0 = -1.3 + wind * 1.1 - chop * 0.9; spine = 0.06 - wind * 0.25 + chop * 0.45;
+          lean = chop * 0.2 * (1 - back);
+        }
         if (a.reach) x = R.x + R.facing * 0.35 * Math.sin(seg(u, 0.1, 0.7) * Math.PI);
-        lean = chop * 0.2 * (1 - back);
         // a bright arc where the blade passes
-        if (u > 0.22 && u < 0.36 && !a.trail) { a.trail = true; this.axeTrail(R); }
+        if (u > 0.22 && u < 0.36 && !a.trail) { a.trail = true; this.axeTrail(R, a.style); }
       } else if (a.weapon === 'rocket') {
         spine = -0.08 * Math.sin(seg(u, 0.18, 0.6) * Math.PI); sh0 = -0.4; el0 = -0.6;
       } else {
@@ -1217,6 +1239,8 @@ export class Arena3D {
     let hurt = 0;
     if (R.hurtT) { const u = (now - R.hurtT) / (300 / this.turnSpeed); hurt = u < 1 ? Math.sin(Math.min(1, u * 3) * Math.PI) * (1 - u) * R.hurtK : 0; }
     lean -= hurt * 0.35; x -= R.facing * hurt * 0.25;
+    if (hurt && R.hitStyle === 'uppercut') rise += hurt * 0.25;
+    if (hurt && (R.hitStyle === 'forehand' || R.hitStyle === 'backhand')) twist += hurt * 0.5 * (R.hitStyle === 'forehand' ? -1 : 1);
     for (const m of R.flashMats) m.emissive.setRGB(hurt * 0.9, hurt * 0.18, hurt * 0.08);
     // frozen: everything slows, ice grows
     R.iceT += ((R.frozen ? 1 : 0) - R.iceT) * Math.min(1, dt * 8);
@@ -1228,12 +1252,13 @@ export class Arena3D {
     const twitch = R.twitchT ? Math.max(0, 1 - (now - R.twitchT) / 160) : 0;
     R.root.position.x = x;
     R.root.rotation.z = 0;
-    R.body.position.y = bob - limp * 0.06;
+    R.body.position.y = bob - limp * 0.06 - crouchA * 0.45 + rise;
     R.body.rotation.x = lean + limp * 0.08;
     R.body.rotation.z = limp * 0.09 + twitch * 0.05 * Math.sin(now * 0.08);
-    R.torso.rotation.x = spine + inj * 0.12;
+    R.torso.rotation.x = spine + inj * 0.12; R.torso.rotation.y = twist;
     L[0].hip.rotation.x = walk * 0.6 - 0.15; L[1].hip.rotation.x = -walk * 0.6 * (1 - limp * 0.6) - 0.15;
-    L[0].knee.rotation.x = 0.3 + Math.max(0, walk) * 0.6; L[1].knee.rotation.x = 0.3 + Math.max(0, -walk) * 0.6 * (1 - limp * 0.8);
+    L[0].knee.rotation.x = 0.3 + Math.max(0, walk) * 0.6 + crouchA * 1.6; L[1].knee.rotation.x = 0.3 + Math.max(0, -walk) * 0.6 * (1 - limp * 0.8) + crouchA * 1.6;
+    if (crouchA) { L[0].hip.rotation.x -= crouchA * 0.8; L[1].hip.rotation.x -= crouchA * 0.8; }
     Ar[0].shoulder.rotation.x = sh0; Ar[0].elbow.rotation.x = el0; Ar[0].shoulder.rotation.z = armTwist;
     Ar[1].shoulder.rotation.x = sh1; Ar[1].elbow.rotation.x = el1;
     R.neck.rotation.x = -spine * 0.5 + inj * 0.15;
@@ -1348,9 +1373,14 @@ export class Arena3D {
     }
   }
 
-  axeTrail(R) {
+  axeTrail(R, style) {
     const pts = [];
-    for (let k = 0; k <= 16; k++) { const a = -0.6 + (k / 16) * 2.6; pts.push(new THREE.Vector3(R.x + R.facing * (0.55 + Math.sin(a) * 1.35), 1.65 + Math.cos(a) * 1.35, 0.2)); }
+    for (let k = 0; k <= 16; k++) {
+      const u = k / 16;
+      if (style === 'uppercut') { const a = Math.PI * 1.05 - u * 2.3; pts.push(new THREE.Vector3(R.x + R.facing * (0.5 + Math.sin(a) * 1.3), 1.45 + Math.cos(a) * 1.3, 0.2)); }
+      else if (style === 'forehand' || style === 'backhand') { const sg = style === 'forehand' ? 1 : -1, a = -1.4 + u * 2.6; pts.push(new THREE.Vector3(R.x + R.facing * (0.35 + Math.cos(a) * 1.4), 1.55 + u * 0.15, sg * Math.sin(a) * 1.4)); }
+      else { const a = -0.6 + u * 2.6; pts.push(new THREE.Vector3(R.x + R.facing * (0.55 + Math.sin(a) * 1.35), 1.65 + Math.cos(a) * 1.35, 0.2)); }
+    }
     const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.06, 6), new THREE.MeshBasicMaterial({ color: R.palette.glow, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.scene.add(m); this.transients.push({ mesh: m, t0: this.now, life: 260 / this.turnSpeed, fade: true, thin: true });
   }
