@@ -15,7 +15,7 @@ Your n8n workflow **is** your bot. Every turn, the arena sends your workflow the
 ## How you play
 
 1. **Build your bot.** The game opens on your bot: a small n8n-style workflow on a canvas, one IF and two moves to start. **Moves** (Advance, Axe, Flame, Frost, Laser, Rocket, shields, Recharge) each take one turn. **IF and Switch checks** look at the game (distance, your energy, whether they're frozen…) and pick the path without using a turn. Arrows decide what happens next turn; an arrow back up the plan repeats that part. Drag, connect and edit nodes, and use **Try a turn** to see which move your bot picks.
-2. **Read the scouting report.** The panel on the right says how the next opponent fights, what it uses, and how to beat it, with a recipe of checks you can add to your plan with one click.
+2. **Read the scouting report.** The panel on the right says how the next opponent fights and what it uses, and gives one change to make to your plan, which you can apply with one click or make yourself. The game gets harder a step at a time: you start with Advance, Laser and one IF, each opponent unlocks a few more moves and fields, and each lesson is one change (add a check, or change one), so your plan grows one idea per fight. **Unlock all (booth mode)** in the opponent menu opens everything.
 3. **Ready: fight.** Your plan runs on the left, lighting up the nodes each turn takes, while the robots fight on the right. On the final blow the plan slides away and the knockout gets the whole screen.
 4. **Back on your bot, with a debrief.** Win or lose, you land back on the canvas. The debrief points at the node to change ("Axe missed 6 times at distance 2 to 3: change the number in Close?"), and the next opponent is already picked (a menu at the top lets you choose another). Every change re-runs the same fight with the same seed, so you see straight away whether it helped: *Before: lost on turn 14 → Now: won on turn 12*.
 
@@ -136,14 +136,16 @@ Damage rolls are seeded, so the same seed with the same bots always replays the 
 
 ## The campaign
 
-| # | Enemy | Lesson |
-|---|---|---|
-| 1 | Training Dummy | The webhook contract. The starter workflow already wins. |
-| 2 | Plinker | Energy. Plinker runs the same logic as your starter bot, so you're beating yourself. |
-| 3 | Turtle | Picking the right weapon: its energy shield stops lasers and rockets, nothing else |
-| 4 | Berserker | Keeping your distance: a Switch on distance, retreat, and frost to stop it advancing |
-| 5 | The Accountant | Combining conditions: your energy, theirs, and the weapon they used last |
-| 6 | The Mimic (boss) | Unpredictability: use history, a Code node or an AI agent |
+| # | Enemy | Unlocks | The one change that beats it |
+|---|---|---|---|
+| 1 | Training Dummy | Advance, Laser, IF on `distance` | None: the starter plan wins |
+| 2 | Plinker | Recharge, `you.energy` | Add *Low on energy? → Recharge* |
+| 3 | Turtle | Flame, Axe | Change your laser check to *Flame range? (distance ≤ 2) → Flame* |
+| 4 | Berserker | Frost, Retreat, `enemy.frozen` | Add *Frost range? (distance ≤ 4, energy ≥ 15) → Frost* |
+| 5 | The Accountant | Rocket, shields, `enemy.lastAction` and more | Add *Frozen? → Laser* |
+| 6 | The Mimic (boss) | Switch, every field | No fixed answer: use history, a Switch, or export and add a Code node or an AI Agent |
+
+`npm test` checks that the plan you'd have after each lesson beats that opponent.
 
 ## Balance testing
 

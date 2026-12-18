@@ -1,7 +1,7 @@
 // n8n Battle Bots: the game page. Build your bot as a plan on the canvas, press Ready, watch the fight with your
 // plan lighting up on the left, and land back on the canvas with a debrief and the next opponent's scouting report.
 
-import { evaluate, kindOf, FIELDS, OPERATORS, ACTIONS, fieldOf, fieldExpr, condition, connect, targetOf, renameNode, moveOf, setMove, examplePlan, startPlan, exportForN8n, insertCheck, applyRecipe, switchRule, uid } from './bot-engine.js';
+import { evaluate, kindOf, FIELDS, OPERATORS, ACTIONS, fieldOf, fieldExpr, condition, connect, targetOf, renameNode, moveOf, setMove, examplePlan, startPlan, exportForN8n, insertCheck, applyStep, hasStep, switchRule, uid } from './bot-engine.js';
 import { PlanEditor, MOVES, GROUP_COLOR, conditionText, graphToWorkflow } from './editor.js';
 
 // ---------- small helpers ----------
@@ -31,6 +31,17 @@ let tab = 'node';
 let flagged = null; // a node a finding points at
 
 const cost = (a) => CONFIG?.rules.actions[a]?.cost ?? null;
+// What you can use so far: each opponent unlocks a few moves and fields. Booth mode unlocks everything.
+function unlocked() {
+  const upto = CONFIG.enemies.slice(0, CONFIG.enemies.findIndex((e) => e.id === enemy?.id) + 1);
+  const all = unlockAll || upto.some((e) => e.scout?.unlocks?.all);
+  const u = (k) => new Set(upto.flatMap((e) => e.scout?.unlocks?.[k] ?? []));
+  const here = enemy?.scout?.unlocks ?? {};
+  return {
+    move: (a) => all || u('moves').has(a), field: (f) => all || u('fields').has(f), check: (c) => c === 'if' || all || u('checks').has(c),
+    isNew: (x) => !unlockAll && [...(here.moves ?? []), ...(here.fields ?? []), ...(here.checks ?? [])].includes(x) && CONFIG.enemies[0].id !== enemy.id,
+  };
+}
 const moveLabel = (a) => MOVES[a]?.label ?? a;
 
 // ---------- start ----------
@@ -74,7 +85,12 @@ function undo() {
 }
 
 function renderPalette() {
-  $('moves').innerHTML = Object.entries(MOVES).map(([a, m]) => `<button class="pal" draggable="true" data-kind="set" data-action="${a}" style="--c:${GROUP_COLOR[m.group]}"><span>${m.label}</span><small>${cost(a)}</small></button>`).join('');
+  const u = unlocked();
+  $('moves').innerHTML = Object.entries(MOVES).filter(([a]) => u.move(a)).map(([a, m]) => `<button class="pal" draggable="true" data-kind="set" data-action="${a}" style="--c:${GROUP_COLOR[m.group]}"><span>${m.label}${u.isNew(a) ? ' <i class="new">new</i>' : ''}</span><small>${cost(a)}</small></button>`).join('');
+  const locked = Object.keys(MOVES).filter((a) => !u.move(a)).length;
+  $('lockedNote').textContent = locked ? `${locked} more moves unlock as you beat opponents.` : '';
+  document.querySelector('[data-kind="switch"]').hidden = !u.check('switch');
+  $('exampleBtn').hidden = !unlockAll;
   document.querySelectorAll('.pal').forEach((b) => {
     b.onclick = () => editor.addNode(b.dataset.kind, b.dataset.action);
     b.ondragstart = (e) => { e.dataTransfer.setData('text/x-bb-node', JSON.stringify({ kind: b.dataset.kind, action: b.dataset.action })); e.dataTransfer.effectAllowed = 'copy'; };
@@ -185,6 +201,7 @@ function selectEnemy(id, { quiet = false } = {}) {
   $('oppName').textContent = enemy.name;
   $('readyBtn').textContent = `Ready: fight ${enemy.name} ▸`;
   renderOppMenu();
+  if (editor) renderPalette();
   if (!quiet) { rerun = null; renderRerun(); renderInspector(); renderTry(); }
 }
 function renderOppMenu() {
@@ -194,7 +211,7 @@ function renderOppMenu() {
       <span><div class="nm">${esc(e.name)}${e.boss ? '<span class="boss">BOSS</span>' : ''}</div><div class="t">${isUnlocked(i) ? esc(e.scout?.style ?? e.teaches) : 'Beat the one before to unlock'}</div></span>
     </button>`).join('') + `<div class="foot"><span class="muted small">${beaten.size} of ${CONFIG.enemies.length} beaten</span><button class="link" id="unlockAll">${unlockAll ? 'Lock progress again' : 'Unlock all (booth mode)'}</button></div>`;
   $('oppMenu').querySelectorAll('.opp-item').forEach((b) => b.onclick = () => { selectEnemy(b.dataset.id); $('oppMenu').hidden = true; });
-  $('unlockAll').onclick = (e) => { e.stopPropagation(); unlockAll = !unlockAll; store.set('unlockAll', unlockAll); renderOppMenu(); };
+  $('unlockAll').onclick = (e) => { e.stopPropagation(); unlockAll = !unlockAll; store.set('unlockAll', unlockAll); renderOppMenu(); renderPalette(); renderInspector(); };
 }
 $('oppBtn').onclick = (e) => { e.stopPropagation(); $('oppMenu').hidden = !$('oppMenu').hidden; };
 document.addEventListener('click', (e) => { if (!e.target.closest('.opp-wrap')) $('oppMenu').hidden = true; });
@@ -229,32 +246,34 @@ function howHtml() {
     <p class="muted small">Click a node to change it. Use <b>Try a turn</b> above to see which move your bot picks.</p></div>`;
 }
 
-const stepText = (st) => [[st.field, st.op, st.value], ...(st.also ?? [])].map(([f, o, v]) => conditionText(condition(f, o, v))).join(', ');
+const stepText = (st) => [[st.field, st.op, st.value], ...(st.also ?? [])].map(([f, o, v]) => conditionText(condition(f, o, v))).join(' and ');
+function stepLabel(st) {
+  if (st.type === 'edit') return `Change your laser check to “${st.name}” (${conditionText(condition(st.field, st.op, st.value))}) → ${moveLabel(st.move)}`;
+  return `Add “${st.name}” (${stepText(st)}) → ${moveLabel(st.move)}`;
+}
 function scoutHtml(e) {
   if (!e) return '';
-  const s = e.scout ?? {}, stats = e.stats ?? {}, recipe = s.recipe ?? [];
+  const s = e.scout ?? {}, stats = e.stats ?? {}, u = unlocked();
   const uses = (s.uses ?? []).map((a) => `<span style="--c:${GROUP_COLOR[MOVES[a]?.group ?? 'other']}">${esc(moveLabel(a))}</span>`).join('');
-  const done = source === 'canvas' && recipe.length && recipe.every(planHasStep);
-  const steps = recipe.map((st) => `<li><b>${esc(st.name)}</b> <span class="muted">${esc(stepText(st))}</span> → ${esc(moveLabel(st.move))}</li>`).join('');
+  const fresh = [...(s.unlocks?.moves ?? []).map(moveLabel), ...(s.unlocks?.fields ?? []), ...(s.unlocks?.checks ?? []).map((c) => (c === 'switch' ? 'Switch' : c))];
+  const step = s.step, done = step && source === 'canvas' && hasStep(wf, step);
   return `<div class="sec scout"><div class="label">Scouting report · ${esc(e.name)}</div>
     <p>${esc(s.style ?? e.teaches)}</p>
     ${uses ? `<div class="uses">${uses}</div>` : ''}
     <div class="facts">HP <b>${stats.maxHp ?? CONFIG.rules.maxHp}</b> · energy back <b>${stats.regen ?? CONFIG.rules.regenPerTurn}</b> a turn</div>
+    ${fresh.length && CONFIG.enemies[0].id !== e.id && !unlockAll ? `<div class="unlocks"><span class="label">New for this fight</span>${fresh.map((f) => `<code>${esc(f)}</code>`).join(' ')}</div>` : ''}
     <div class="tip" style="margin-top:10px"><b>How to beat it:</b> ${esc(s.tip ?? e.hint)}
-      ${source === 'canvas' && recipe.length ? `<ol class="recipe">${steps}</ol>${done ? '<div class="muted small">Your plan already has these checks.</div>' : `<div class="try-this"><button class="ghost on" data-suggest>${recipe.length === 1 ? `Add “${esc(recipe[0].name)}” to my plan` : `Add these ${recipe.length} checks to my plan`}</button></div>`}` : ''}
+      ${step && source === 'canvas' ? (done ? '<div class="muted small" style="margin-top:6px">Your plan already does this. Press Ready.</div>' : `<div class="try-this"><button class="ghost on" data-suggest>${esc(stepLabel(step))}</button><div class="muted small" style="margin-top:6px">Or make the change yourself on the canvas.</div></div>`) : ''}
     </div></div>`;
-}
-function planHasStep(st) {
-  const want = [[st.field, st.op, st.value], ...(st.also ?? [])].map(([f, o, v]) => `${f} ${o} ${v}`).sort().join('|');
-  return wf.nodes.some((n) => kindOf(n) === 'if' && (n.parameters?.conditions?.conditions ?? []).map((c) => `${fieldOf(c.leftValue)} ${c.operator?.operation} ${c.rightValue}`).sort().join('|') === want && moveOf(editor.node(targetOf(wf, n.name, 0)) ?? {}) === st.move);
 }
 function wireScout(el) {
   const b = el.querySelector('[data-suggest]');
   if (b) b.onclick = () => {
-    const changed = applyRecipe(wf, enemy.scout.recipe);
-    if (!changed.length) return;
+    const r = applyStep(wf, enemy.scout.step);
+    if (!r) return;
     editor.setWorkflow(wf); planChanged(); requestAnimationFrame(() => editor.fit());
-    flagged = null; editor.highlight({ path: changed.flatMap((r) => [r.check, r.move]), move: null });
+    flagged = null; editor.highlight({ path: [r.check, r.move], move: null });
+    editor.select({ node: r.check });
   };
 }
 
@@ -307,7 +326,7 @@ function condRow(c, i, removable, rule = null) {
   const val = f.type === 'boolean' ? '' : f.type === 'string'
     ? `<select class="val" data-val>${['idle', ...ACTIONS].map((a) => `<option ${a === c.rightValue ? 'selected' : ''}>${a}</option>`).join('')}</select>`
     : `<input class="val" type="number" value="${esc(c.rightValue)}" data-val>`;
-  return `<div class="row" data-cond="${i}" ${rule != null ? `data-rule="${rule}"` : ''}><select class="field" data-field>${FIELDS.map((x) => `<option ${x.path === path ? 'selected' : ''}>${x.path}</option>`).join('')}</select><select class="op" data-op>${ops}</select>${val}${removable ? `<button class="x" data-delcond title="Remove">×</button>` : ''}</div>`;
+  return `<div class="row" data-cond="${i}" ${rule != null ? `data-rule="${rule}"` : ''}><select class="field" data-field>${FIELDS.filter((x) => x.path === path || unlocked().field(x.path)).map((x) => `<option ${x.path === path ? 'selected' : ''}>${x.path}</option>`).join('')}</select><select class="op" data-op>${ops}</select>${val}${removable ? `<button class="x" data-delcond title="Remove">×</button>` : ''}</div>`;
 }
 function wireNode(el, n) {
   const k = kindOf(n), commit = () => { editor.render(); planChanged(); };
@@ -373,6 +392,8 @@ function findingsFor(r) {
   const axeIn = r.turns.filter((t) => t.bots[1].action === 'axe' && t.bots[1].attack === 'hit').length;
   if (axeIn >= 3 && r.winner !== 0) out.push({ n: axeIn, text: `Their axe hit you ${plural(axeIn, 'time')} for ${r.turns.filter((t) => t.bots[1].action === 'axe').reduce((s2, t) => s2 + t.bots[1].damageDealt, 0)} damage. Keep out of reach: the scouting report below has a plan for that.`, go: null });
   if (!r.turns.some((t) => t.bots[0].damageDealt > 0)) out.push({ n: 99, text: 'Your bot never landed a hit. Does your plan reach a weapon?', go: null });
+  const u = unlocked();
+  for (const f of out) if (f.fix && !(u.move(f.fix.move) && u.field(f.fix.field))) { delete f.fix; f.go = null; }
   return out.sort((a, b) => b.n - a.n).slice(0, 3);
 }
 function debriefHtml() {

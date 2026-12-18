@@ -73,23 +73,37 @@ test('a check inside a plan picks the path without using a turn', async () => {
   assert.deepEqual(evaluate(wf, view(4)).path, ['Start', 'Close?', 'Advance']);
 });
 
-// The scouting reports promise a plan that beats each opponent: check the promise holds.
-import { applyRecipe, startPlan as starterPlan, insertCheck as addCheck } from '../public/bot-engine.js';
+// The campaign grows your plan one step per opponent. Check that the starter plan plus each scouting
+// step so far beats the opponent it was written for (the Mimic, the boss, has no ready-made answer).
+import { applyStep, hasStep, startPlan as starterPlan, insertCheck as addCheck, controllerFrom as runPlan } from '../public/bot-engine.js';
 import { ENEMIES as FOES } from '../src/enemies.js';
 import { runMatch as fight, enemyController as foe } from '../src/arena.js';
-import { controllerFrom as runPlan } from '../public/bot-engine.js';
-const MIN_WINS = { dummy: 10, plinker: 10, turtle: 10, berserker: 5, accountant: 6, mimic: 3 }; // over 40 seeds: 40, 40, 40, 33, 35, 23
-for (const e of FOES) {
-  test(`the ${e.name} scouting recipe wins most fights from the starter plan`, async () => {
+const MIN_WINS = { dummy: 10, plinker: 10, turtle: 10, berserker: 9, accountant: 7 }; // over 30 seeds: 30, 30, 30, 30, 26
+FOES.forEach((e, i) => {
+  if (!(e.id in MIN_WINS)) return;
+  test(`the campaign plan so far beats ${e.name}`, async () => {
     let wins = 0;
     for (let s = 0; s < 10; s++) {
-      const wf = starterPlan(); applyRecipe(wf, e.scout.recipe);
-      const r = await fight({ controllers: [runPlan(wf), foe(e.id)], names: ['me', e.name], stats: [{}, e.stats ?? {}], seed: `recipe-${s}` });
+      const wf = starterPlan();
+      for (const f of FOES.slice(0, i + 1)) applyStep(wf, f.scout.step);
+      const r = await fight({ controllers: [runPlan(wf), foe(e.id)], names: ['me', e.name], stats: [{}, e.stats ?? {}], seed: `s${s}` });
       if (r.winner === 0) wins++;
     }
     assert.ok(wins >= MIN_WINS[e.id], `${wins}/10 against ${e.name}`);
   });
-}
+});
+test('every step is one small change, and applying it twice changes nothing', () => {
+  const wf = starterPlan();
+  for (const e of FOES) {
+    const before = wf.nodes.length;
+    applyStep(wf, e.scout.step);
+    assert.ok(wf.nodes.length - before <= 2, `${e.name} adds at most a check and a move`);
+    assert.ok(hasStep(wf, e.scout.step));
+    const again = JSON.stringify(wf);
+    assert.equal(applyStep(wf, e.scout.step), null);
+    assert.equal(JSON.stringify(wf), again);
+  }
+});
 test('adding the same check twice changes nothing', () => {
   const wf = starterPlan();
   const step = { name: 'Low on energy?', field: 'you.energy', op: 'lt', value: 15, move: 'recharge' };

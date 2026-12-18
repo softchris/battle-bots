@@ -386,10 +386,35 @@ export function insertCheck(wf, { name, field, op, value, move, also = [] }) {
   return { check: check.name, move: m.name };
 }
 
-// A scouting report's recipe: checks listed most important first. Each goes in at the top of the plan,
-// so they are added last to first. Returns the names of the checks and moves that changed.
-export function applyRecipe(wf, recipe) {
-  const changed = [];
-  for (const step of [...recipe].reverse()) { const r = insertCheck(wf, step); if (r) changed.push(r); }
-  return changed;
+// A scouting report's step: one change to your plan, the lesson for that opponent.
+//   { type: 'add', name, field, op, value, also?, move }   a new check at the top, with its move
+//   { type: 'edit', field, op, value, name, from, move, moveName }   change an existing check and swap its move,
+//     e.g. "In laser range? (distance ≤ 5) → Laser" becomes "Flame range? (distance ≤ 2) → Flame"
+// Returns { check, move } with the names of the nodes that changed, or null if there was nothing to do.
+export function applyStep(wf, step) {
+  if (!step) return null;
+  if (step.type === 'edit') {
+    const check = wf.nodes.find((n) => kindOf(n) === 'if' && (n.parameters?.conditions?.conditions ?? []).some((c) => fieldOf(c.leftValue) === step.field && c.operator?.operation === step.op)
+      && moveOf(wf.nodes.find((x) => x.name === next(wf, n.name, 0)) ?? {}) === step.from);
+    if (!check) return hasStep(wf, step) ? null : insertCheck(wf, { name: step.name, field: step.field, op: step.op, value: step.value, move: step.move });
+    const c = check.parameters.conditions.conditions.find((x) => fieldOf(x.leftValue) === step.field && x.operator?.operation === step.op);
+    c.rightValue = step.value;
+    const mv = wf.nodes.find((x) => x.name === next(wf, check.name, 0));
+    setMove(mv, step.move);
+    if (mv.name.toLowerCase().startsWith(step.from)) renameNode(wf, mv.name, uniqueName(wf, step.moveName));
+    if (/laser range/i.test(check.name)) renameNode(wf, check.name, uniqueName(wf, step.name));
+    return { check: check.name, move: mv.name };
+  }
+  return insertCheck(wf, step);
+}
+// Does the plan already do what the step asks?
+export function hasStep(wf, step) {
+  if (!step) return true;
+  const want = [[step.field, step.op, step.value], ...(step.type === 'edit' ? [] : step.also ?? [])].map(([f, o, v]) => `${f} ${o} ${v}`).sort().join('|');
+  return wf.nodes.some((n) => {
+    if (kindOf(n) !== 'if') return false;
+    const conds = (n.parameters?.conditions?.conditions ?? []).map((c) => `${fieldOf(c.leftValue)} ${c.operator?.operation} ${c.rightValue}`);
+    const ok = step.type === 'edit' ? conds.includes(want) : conds.sort().join('|') === want;
+    return ok && moveOf(wf.nodes.find((x) => x.name === next(wf, n.name, 0)) ?? {}) === step.move;
+  });
 }
