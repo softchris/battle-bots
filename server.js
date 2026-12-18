@@ -18,6 +18,7 @@ import { ENEMIES, enemyById } from './src/enemies.js';
 import { PLAYERS } from './src/players.js';
 import { RULES, rulesView } from './src/engine.js';
 import { attachTrace, n8nConfig, findWorkflow, createStarter, embedCheck } from './src/n8n.js';
+import { controllerFrom, evaluate } from './public/bot-engine.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC = join(ROOT, 'public');
@@ -40,7 +41,7 @@ async function readJson(req) {
   let raw = '';
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 1e5) throw new Error('Body too large');
+    if (raw.length > 5e5) throw new Error('Body too large');
   }
   return raw ? JSON.parse(raw) : {};
 }
@@ -104,6 +105,12 @@ async function handleMatch(req, res) {
     if (error) return send(res, 400, { error });
     player = webhookController(rewriteWebhook(url.toString()), { timeoutMs: TIMEOUT });
     playerName = body.playerName?.slice(0, 40) || 'Your bot';
+  } else if (body.workflow && Array.isArray(body.workflow.nodes)) {
+    // a bot built on the in-game canvas: n8n workflow JSON, run by the same engine as the canvas preview
+    const check = evaluate(body.workflow, probeView());
+    if (check.error && !check.path.length) return send(res, 400, { error: check.error });
+    player = controllerFrom(body.workflow);
+    playerName = String(body.workflow.name || 'Your bot').slice(0, 40);
   } else if (body.builtin && PLAYERS[body.builtin]) {
     player = builtinController(body.builtin);
     playerName = `${body.builtin} (built-in)`;
@@ -128,12 +135,22 @@ async function handleMatch(req, res) {
     names: [playerName, enemy.name],
     stats: [{}, enemy.stats ?? {}],
     seed,
-    meta: { enemy: enemy.id, mode: body.webhookUrl ? 'webhook' : 'builtin' },
+    meta: { enemy: enemy.id, mode: body.webhookUrl ? 'webhook' : body.workflow ? 'canvas' : 'builtin' },
   });
   replay.id = id;
-  replay.trace = body.webhookUrl ? await attachTrace(replay, n8n).catch((e) => ({ ok: false, reason: e.message })) : { ok: false, reason: 'Built-in bot' };
+  if (body.workflow) { replay.workflow = canvasGraph(body.workflow); replay.trace = { ok: true }; }
+  else replay.trace = body.webhookUrl ? await attachTrace(replay, n8n).catch((e) => ({ ok: false, reason: e.message })) : { ok: false, reason: 'Built-in bot' };
   await writeFile(join(REPLAYS, `${id}.json`), JSON.stringify(replay));
   send(res, 200, replay);
+}
+
+// The same graph shape the n8n trace gives, so the replay viewer draws canvas bots and n8n bots alike.
+function canvasGraph(wf) {
+  return {
+    name: wf.name,
+    nodes: wf.nodes.filter((n) => !n.type.endsWith('.stickyNote')).map((n) => ({ name: n.name, type: n.type.split('.').pop(), position: n.position, disabled: !!n.disabled })),
+    connections: Object.entries(wf.connections ?? {}).flatMap(([from, c]) => (c.main ?? []).flatMap((outs, output) => (outs ?? []).map((o) => ({ from, to: o.node, output })))),
+  };
 }
 
 function probeView() {
