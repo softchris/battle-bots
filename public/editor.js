@@ -138,8 +138,8 @@ export class PlanEditor {
     if (k === 'code') sub = 'runs in n8n';
     const label = `<text class="name" x="${g.w / 2}" y="${g.h + 20}" text-anchor="middle">${esc(trim(k === 'trigger' ? 'Start' : n.name, 20))}</text>${sub ? `<text class="sub" x="${g.w / 2}" y="${g.h + 36}" text-anchor="middle">${esc(trim(sub, 24))}</text>` : ''}`;
     const portLabels = (k === 'if' || k === 'switch') ? g.ports.map((p) => `<text class="plabel ${p.label}" x="${p.x + 10}" y="${p.y - 6}">${esc(trim(p.label, 12))}</text>`).join('') : '';
-    const input = k === 'trigger' ? '' : `<rect class="inport" x="-4" y="${g.h / 2 - 7}" width="8" height="14" rx="2"/>`;
-    const ports = g.ports.map((p, i) => `<circle class="port" data-port="${i}" cx="${p.x}" cy="${p.y}" r="${this.readonly ? 4 : 6}"/>`).join('');
+    const input = `<rect class="inport" x="-4" y="${g.h / 2 - 7}" width="8" height="14" rx="2"/>`;
+    const ports = g.ports.map((p, i) => `<circle class="port" data-port="${i}" cx="${p.x}" cy="${p.y}" r="${this.readonly ? 4 : 7}">${this.readonly ? '' : '<title>Drag from here onto another node to connect them</title>'}</circle>`).join('');
     const tag = isMove ? (this.lit.error ? '' : `<text class="tag" x="${g.w / 2}" y="-10" text-anchor="middle">this turn</text>`) : isNext ? `<text class="tag next" x="${g.w / 2}" y="-10" text-anchor="middle">next turn</text>` : repeatTarget ? `<text class="tag rep" x="${g.w / 2}" y="-10" text-anchor="middle">repeats from here</text>` : '';
     return `<g class="${cls}" data-node="${esc(n.name)}" transform="translate(${x},${y})">${shape}${ic}${input}${ports}${portLabels}${label}${tag}</g>`;
   }
@@ -226,6 +226,7 @@ export class PlanEditor {
       if (port && nodeEl) {
         const n = this.node(nodeEl.dataset.node), p = geometry(n).ports[+port.dataset.port];
         drag = { type: 'wire', from: n.name, output: +port.dataset.port, x1: n.position[0] + p.x, y1: n.position[1] + p.y, moved: false };
+        this.el.classList.add('wiring');
       } else if (nodeEl) {
         const n = this.node(nodeEl.dataset.node);
         drag = { type: 'node', n, dx: cx - n.position[0], dy: cy - n.position[1], moved: false };
@@ -259,13 +260,14 @@ export class PlanEditor {
     const end = (e) => {
       if (!drag) return;
       const d = drag; drag = null;
+      this.el.classList.remove('wiring');
       this.vp.querySelector('.temp').innerHTML = '';
       if (d.type === 'pan' && !d.moved) this.select(null);
       if (d.type === 'node' && d.moved) this.changed();
       if (d.type === 'wire' && d.moved) {
         const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-node]');
         const to = over && this.node(over.dataset.node);
-        if (to && to.name !== d.from && kindOf(to) !== 'trigger') connect(this.wf, d.from, d.output, to.name);
+        if (to && to.name !== d.from) connect(this.wf, d.from, d.output, to.name); // a line to Start: next turn starts over
         else if (!over) connect(this.wf, d.from, d.output, null);
         this.changed();
       }

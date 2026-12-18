@@ -105,6 +105,8 @@ body:not(.src-canvas) .alt { flex: 1; } body.src-canvas .alt { display: none; }
 .plan-editor .port { fill: #8a8494; stroke: #120d1d; stroke-width: 2; cursor: crosshair; }
 .plan-editor .port:hover { fill: var(--orange); r: 8; }
 .plan-editor .inport { fill: #8a8494; }
+.plan-editor.wiring .node:not(.drop) .shape { stroke: rgba(253,137,37,0.45); stroke-dasharray: 5 4; }
+.plan-editor.wiring svg { cursor: crosshair; }
 .plan-editor.readonly .port { cursor: default; }
 .plan-editor .node.sel .shape { stroke: #fff; stroke-width: 2.5; }
 .plan-editor .node.drop .shape { stroke: var(--orange); stroke-width: 3; }
