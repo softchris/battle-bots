@@ -45,7 +45,8 @@ header.topbar { display: flex; align-items: center; gap: 14px; padding: 0 18px; 
 .title input { background: transparent; border: 1px solid transparent; border-radius: .4rem; font-size: 1.05rem; font-weight: 500; text-align: right; width: 220px; padding: 5px 8px; }
 .title input:hover, .title input:focus { border-color: rgba(255,255,255,0.18); outline: none; }
 .title select { background: transparent; border: 1px solid rgba(255,255,255,0.14); border-radius: .4rem; padding: 5px 6px; font-size: .82rem; color: var(--muted); }
-.title select option { background: var(--card); }
+.title select option, .ko-test option { background: var(--card); }
+.ko-test { background: transparent; border: 1px dashed rgba(255,255,255,0.22); border-radius: .5rem; padding: 6px 8px; font-size: .82rem; color: var(--muted); }
 .actions { display: flex; gap: 8px; align-items: center; }
 body.is-build .fight-only, body.is-fight .build-only { display: none !important; }
 
