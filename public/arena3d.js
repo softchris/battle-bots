@@ -591,6 +591,9 @@ export class Arena3D {
     this.finishTitle = this.koTitle.cloneNode(); this.finishTitle.style.top = '24%'; this.finishTitle.style.color = '#ffd9a8';
     this.finishTitle.style.textShadow = '0 0 40px rgba(255,40,20,.85),0 4px 24px rgba(0,0,0,.95)';
     this.finishTitle.textContent = 'FINAL BLOW'; this.overlay.appendChild(this.finishTitle);
+    this.sdTitle = this.koTitle.cloneNode(); this.sdTitle.style.top = '30%'; this.sdTitle.style.color = '#cfeaff';
+    this.sdTitle.style.textShadow = '0 0 40px rgba(80,170,255,.9),0 4px 24px rgba(0,0,0,.95)';
+    this.sdTitle.textContent = 'SUDDEN DEATH'; this.overlay.appendChild(this.sdTitle); this.sdT = -1e9;
     for (const ps of [this.fx, this.smoke, this.flashes, this.confetti, this.sky]) ps.points.material.uniforms.uScale.value = h * 1.15;
     this.state = null;
     this.clock = new THREE.Clock();
@@ -668,6 +671,7 @@ export class Arena3D {
     }
     const ropeMat = new THREE.MeshStandardMaterial({ color: 0xf4f2ef, roughness: 0.5 });
     const ropeRed = new THREE.MeshStandardMaterial({ color: 0xd8344a, roughness: 0.5 });
+    this.ropeMats = [ropeMat, ropeRed]; // they crackle blue in sudden death
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * TAU;
       for (let level = 0; level < 3; level++) {
@@ -829,13 +833,13 @@ export class Arena3D {
       this.debris = []; this.winner = null; this.fightOn = false; this.confetti.life.fill(0); this.sky.life.fill(0);
     }
     this.intro = null;
-    this.slowmo = null; this.cine = null; this.koT = null; this.finishing = null; this.finishTitle.style.opacity = 0; this.timeScale = 1; if (this.followSpot) this.followSpot.intensity = 0; this.koTitle.style.opacity = 0; this.bars.forEach((b) => (b.style.height = 0));
+    this.slowmo = null; this.cine = null; this.koT = null; this.finishing = null; this.sdT = -1e9; this.suddenDeath = false; this.finishTitle.style.opacity = 0; this.timeScale = 1; if (this.followSpot) this.followSpot.intensity = 0; this.koTitle.style.opacity = 0; this.bars.forEach((b) => (b.style.height = 0));
     st.forEach((b, i) => {
       const R = this.robots[i];
       if (b.maxHp) R.maxHp = b.maxHp;
       R.maxHp = Math.max(R.maxHp ?? 100, b.hp); R.hp = b.hp;
       if (R.fall?.rocket) { R.fall.rocket.removeFromParent(); R.fall.rocket = null; }
-      R.root.visible = true; R.body.rotation.set(0, 0, 0); R.body.position.y = 0; R.dazed = null;
+      R.root.visible = true; R.body.rotation.set(0, 0, 0); R.body.position.y = 0; R.dazed = null; R.ent = null; R.antenna.position.y = 0; R.antenna.rotation.x = 0;
       R.x = laneX(b.position); R.root.position.set(R.x, 0, 0); R.root.rotation.z = 0;
       R.ko = 0; R.fall = null; R.anim = null; R.setWeapon(null); R.shield = null; R.flaming = null; R.hurtT = 0;
       R.burning = b.burn > 0; R.frozen = b.frozen > 0; R.iceT = R.frozen ? 1 : 0;
@@ -893,8 +897,17 @@ export class Arena3D {
     }
     const land = uh >= 1 ? Math.max(0, 1 - (t - 3.45) / 0.25) : 0;
     crouch += land * 0.3;
+    // 4-5. the opponents each have their own routine (see entrance); everyone else plays to the crowd and shadow-boxes
+    const kind = i === 1 ? R.look.head : null;
+    const custom = ['bucket', 'cyclops', 'dome', 'horned', 'monocle', 'smooth'].includes(kind);
+    let kneel = 0, neckX = null, neckZ = 0;
+    if (custom && t >= 3.6) {
+      const P = { sh0, el0, sh1, el1, z0, z1, spine, lean, roll, bob, crouch, x: home, rotY: face + (R.facing > 0 ? 0 : TAU), kneel: 0, neckX: null, neckZ: 0 };
+      this.entrance(R, kind, t - 3.6, P, face);
+      ({ sh0, el0, sh1, el1, z0, z1, spine, lean, roll, bob, crouch, x, rotY, kneel, neckX, neckZ } = P);
+    }
     // 4. arms up to the crowd, turned toward the cameras
-    const ua = seg(t, 3.6, 5.0);
+    const ua = custom ? 0 : seg(t, 3.6, 5.0);
     if (ua > 0 && ua < 1) {
       const k = Math.sin(ua * Math.PI);
       sh0 = sh1 = -2.9 * Math.min(1, k * 2) + Math.sin(t * 9) * 0.25 * k; el0 = el1 = -0.2;
@@ -902,7 +915,7 @@ export class Arena3D {
       rotY = face - R.facing * 0.55 * k + (R.facing > 0 ? 0 : TAU);
     }
     // 5. shadow-boxing: jabs, a hook, bobbing and weaving, light on its feet
-    const ub = seg(t, 5.0, 7.9);
+    const ub = custom ? 0 : seg(t, 5.0, 7.9);
     if (ub > 0 && ub < 1) {
       const fade = Math.min(1, ub * 6, (1 - ub) * 6), tb = t - 5.0;
       const jab = (ph) => Math.max(0, Math.sin(tb * 7.5 + ph)) ** 3;
@@ -913,17 +926,22 @@ export class Arena3D {
       bob = Math.abs(Math.sin(tb * 7.5)) * 0.06 * fade; crouch = (0.08 + Math.max(0, Math.sin(tb * 1.7 + i)) * 0.15) * fade;
       x = home + Math.sin(tb * 2.1 + i * 2) * 0.28 * fade * R.facing;
       z0 = z1 = 0; spine = 0.06 + (j0 + j1) * 0.06;
-    } else if (t >= 7.9) { sh0 = -0.9; el0 = -1.3; sh1 = -0.8; el1 = -1.4; z0 = z1 = 0; spine = 0.06; x = home; }
+    } else if (t >= 7.9 && !custom) { sh0 = -0.9; el0 = -1.3; sh1 = -0.8; el1 = -1.4; z0 = z1 = 0; spine = 0.06; x = home; }
     R.root.position.set(x, y, z); R.root.rotation.set(0, rotY, 0);
     R.body.position.y = bob - crouch * 0.5; R.body.rotation.set(lean, 0, roll);
     R.torso.rotation.x = spine;
-    if (uh <= 0 || uh >= 1) {
+    if (kneel > 0) {
+      // down on one knee: the front leg bent at a right angle, the back knee on the canvas
+      L[0].hip.rotation.x = -1.5 * kneel - 0.15 * (1 - kneel); L[0].knee.rotation.x = 1.5 * kneel + 0.3 * (1 - kneel);
+      L[1].hip.rotation.x = 0.1 * kneel - 0.15 * (1 - kneel); L[1].knee.rotation.x = 1.55 * kneel + 0.3 * (1 - kneel);
+      R.body.position.y -= 0.5 * kneel;
+    } else if (uh <= 0 || uh >= 1) {
       L[0].hip.rotation.x = walk * 0.6 - 0.15 - crouch * 1.1; L[1].hip.rotation.x = -walk * 0.6 - 0.15 - crouch * 1.1;
       L[0].knee.rotation.x = 0.3 + Math.max(0, walk) * 0.6 + crouch * 2; L[1].knee.rotation.x = 0.3 + Math.max(0, -walk) * 0.6 + crouch * 2;
     } else { L[0].knee.rotation.x = L[1].knee.rotation.x = 1.2 * Math.sin(uh * Math.PI); }
     Ar[0].shoulder.rotation.set(sh0, 0, z0); Ar[0].elbow.rotation.x = el0;
     Ar[1].shoulder.rotation.set(sh1, 0, z1); Ar[1].elbow.rotation.x = el1;
-    R.neck.rotation.set(-spine * 0.5, 0, 0);
+    R.neck.rotation.set(neckX ?? -spine * 0.5, 0, neckZ);
     for (const m of R.flashMats) m.emissive.setRGB(0, 0, 0);
     R.iceShell.visible = false;
     R.coreMat.emissiveIntensity = (2.5 + Math.sin(T * 3) * 0.5) * 2.4;
@@ -931,11 +949,122 @@ export class Arena3D {
     this.damageFx(R, dt, this.now, 0);
   }
 
+  // each opponent's entrance, after it lands in the ring (u: seconds since, about 4.3 in all).
+  // P holds the pose to fill in; anything left alone stays as the ring-walk left it.
+  entrance(R, kind, u, P, face) {
+    const toCrowd = (k) => { P.rotY = face - R.facing * 0.6 * k + (R.facing > 0 ? 0 : TAU); };
+    const guard = () => { P.sh0 = -0.9; P.el0 = -1.3; P.sh1 = -0.8; P.el1 = -1.4; P.z0 = P.z1 = 0; P.spine = 0.06; };
+    const once = (key, fn) => { R.ent ??= {}; if (!R.ent[key]) { R.ent[key] = true; fn(); } };
+    const env = (a, b) => { const k = seg(u, a, b); return k > 0 && k < 1 ? Math.min(1, k * 5, (1 - k) * 5) : 0; };
+    const head = () => R.headWorld(), chest = () => R.chestWorld(), feet = () => new THREE.Vector3(R.root.position.x, 0.1, R.root.position.z);
+    const dust = (n = 30) => this.smoke.emit(n, { pos: feet(), posJitter: 0.6, dir: new THREE.Vector3(0, 0.3, 0), spread: 1, speed: [0.8, 2.4], life: [0.7, 1.3], size: [0.4, 0.7], grow: 2.5, drag: 2.5, gravity: 0.2, ramp: 'dust' });
+    guard();
+    if (kind === 'bucket') {
+      // waves to the crowd, knocks on its own target, then wobbles and nearly goes over
+      const w = env(0, 1.4); toCrowd(w);
+      P.sh1 = -0.8 + (-2.0 - Math.sin(u * 14) * 0.3 + 0.8) * w; P.el1 = -1.4 + 1.1 * w; P.z1 = 0.4 * w;
+      const k = env(1.5, 2.5), knock = Math.max(0, Math.sin((u - 1.5) * 18)) * k;
+      P.sh0 = -0.9 - 0.4 * k; P.el0 = -1.3 - 0.6 * k - knock * 0.25; P.z0 = 0.5 * k; P.neckX = 0.45 * k;
+      if (k > 0.5) for (const [key, at] of [['k1', 1.7], ['k2', 1.95], ['k3', 2.2]]) if (u > at) once(key, () => this.snd('clang', { gain: 0.5, soft: 1 }, R.x));
+      const wb = env(2.6, 3.9), ph = (u - 2.6) * 6;
+      P.lean = -0.35 * Math.sin(ph) * wb; P.roll = 0.2 * Math.sin(ph * 1.3) * wb;
+      P.sh0 += -1.8 * wb * Math.abs(Math.sin(ph * 2)); P.sh1 += -1.8 * wb * Math.abs(Math.cos(ph * 2)); P.z0 -= 0.7 * wb; P.z1 += 0.7 * wb;
+      if (u > 3.0) once('wob', () => this.snd('step', { heavy: 1.4, gap: 0 }, R.x));
+    } else if (kind === 'cyclops') {
+      // down on one knee, a laser shot into the rafters, then blows the smoke off its barrel
+      const k = env(0.1, 2.6); P.kneel = k;
+      const aim = eo(clamp01((u - 0.5) / 0.4)) * k; P.sh0 = -0.9 + (-1.75 + 0.9) * aim; P.el0 = -1.3 + 1.25 * aim; P.spine = 0.06 - 0.25 * aim; P.neckX = -0.3 * aim;
+      if (u > 1.25) once('shot', () => {
+        R.setWeapon('laser'); R.weaponShow = 1;
+        const from = R.muzzleWorld(), to = from.clone().add(new THREE.Vector3(R.facing * 3, 14, 0));
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, from.distanceTo(to), 8, 1, true), new THREE.MeshBasicMaterial({ color: 0x9ffff0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+        m.position.copy(from).lerp(to, 0.5); m.lookAt(to); m.rotateX(Math.PI / 2); this.scene.add(m); this.transients.push({ mesh: m, t0: this.now, life: 220, fade: true, thin: true });
+        this.snd('laser', { gap: 0 }, R.x); this.light(from, 0x8ffff0, 40, 200); this.burst(from, 'spark', 20, 3);
+      });
+      if (u > 2.6) once('away', () => R.setWeapon(null));
+      const blow = env(2.8, 3.8); P.sh0 = P.sh0 * (1 - blow) + -1.4 * blow; P.el0 = P.el0 * (1 - blow) + -2.0 * blow; P.neckX = (P.neckX ?? 0) * (1 - blow) + 0.25 * blow;
+      if (blow > 0.6) once('puff', () => this.smoke.emit(8, { pos: R.arms[0].hand.localToWorld(new THREE.Vector3()), posJitter: 0.05, dir: new THREE.Vector3(0, 1, 0), spread: 0.3, speed: [0.3, 0.7], life: [0.8, 1.4], size: [0.12, 0.2], grow: 2.5, ramp: 'smoke' }));
+    } else if (kind === 'dome') {
+      // into the shell, out flexing, then two big stomps
+      const tuck = env(0, 1.2); P.crouch = 0.55 * tuck; P.neckX = 0.6 * tuck; P.sh0 = -0.9 + 0.5 * tuck; P.sh1 = -0.8 + 0.4 * tuck; P.el0 = -1.3 - 0.5 * tuck; P.el1 = -1.4 - 0.4 * tuck; P.spine = 0.06 + 0.4 * tuck;
+      const flex = env(1.2, 2.3); toCrowd(flex * 0.6);
+      P.sh0 += (-1.6 + 0.9) * flex; P.sh1 += (-1.6 + 0.8) * flex; P.el0 += (-1.6 + 1.3) * flex; P.el1 += (-1.6 + 1.4) * flex; P.z0 -= 0.9 * flex; P.z1 += 0.9 * flex; P.spine -= 0.2 * flex;
+      if (u > 1.3) once('pop', () => { this.snd('clang', { gain: 0.8 }, R.x); this.cheer = Math.max(this.cheer, 0.8); });
+      for (const [key, a] of [['s1', 2.5], ['s2', 3.2]]) {
+        const st = env(a, a + 0.55); P.crouch = Math.max(P.crouch, 0.35 * st); P.roll = (key === 's1' ? 1 : -1) * 0.12 * st; P.bob = 0.12 * Math.sin(seg(u, a, a + 0.55) * Math.PI) * st;
+        if (u > a + 0.3) once(key, () => { this.snd('thud', { big: 0.9, gap: 0 }, R.x); dust(36); this.shake = Math.max(this.shake, 0.3); });
+      }
+    } else if (kind === 'horned') {
+      // pounds its chest, throws its arms back and roars, then slams both fists into the canvas
+      const pound = env(0, 1.6), a = Math.sin(u * 16), b = Math.sin(u * 16 + Math.PI);
+      P.sh0 = -0.9 + (-1.2 + 0.9 - Math.max(0, a) * 0.5) * pound; P.el0 = -1.3 + (-1.7 + 1.3) * pound; P.z0 = 0.6 * pound;
+      P.sh1 = -0.8 + (-1.2 + 0.8 - Math.max(0, b) * 0.5) * pound; P.el1 = -1.4 + (-1.7 + 1.4) * pound; P.z1 = -0.6 * pound;
+      if (pound > 0.5 && Math.floor(u * 16 / Math.PI) !== R.ent?.beat) { (R.ent ??= {}).beat = Math.floor(u * 16 / Math.PI); this.snd('thud', { big: 0.45, gap: 0.05 }, R.x); }
+      const roar = env(1.7, 2.8); toCrowd(roar * 0.4);
+      P.sh0 += (-1.9 + 0.9) * roar; P.sh1 += (-1.9 + 0.8) * roar; P.el0 += 1.1 * roar; P.el1 += 1.2 * roar; P.z0 -= 1.0 * roar; P.z1 += 1.0 * roar; P.lean = -0.3 * roar; P.neckX = -0.5 * roar;
+      if (u > 1.8) once('roar', () => { this.sfx.play('roar', { big: 1.1 }); this.snd('groan', { voice: 1, hard: 2, gap: 0 }, R.x); this.shake = Math.max(this.shake, 0.2); this.cheer = 1; });
+      const up = env(2.9, 3.4), slam = env(3.35, 4.2);
+      P.sh0 += -2.4 * up + 0.4 * slam; P.sh1 += -2.4 * up + 0.4 * slam; P.el0 += 1.0 * up; P.el1 += 1.1 * up; P.crouch = Math.max(P.crouch, 0.55 * slam); P.spine += 0.5 * slam; P.lean = (P.lean ?? 0) + 0.25 * slam;
+      if (u > 3.45) once('slam', () => { this.snd('boom', { big: 0.6, gap: 0 }, R.x); this.snd('thud', { big: 1.3, gap: 0 }, R.x); dust(70); this.shake = Math.max(this.shake, 0.7); this.burst(feet(), 'spark', 40, 6, { gravity: -9 }); });
+    } else if (kind === 'monocle') {
+      // tips the hat and bows, adjusts the monocle as the stacks puff, then checks a pocket watch
+      const tip = env(0, 1.7); toCrowd(tip * 0.8);
+      P.sh0 = -0.9 + (-2.75 + 0.9) * tip; P.el0 = -1.3 + (-1.9 + 1.3) * tip; P.z0 = 0.2 * tip;
+      P.lean = 0.45 * env(0.5, 1.6); P.neckX = 0.3 * env(0.5, 1.6);
+      R.antenna.position.y = 0.18 * env(0.3, 1.4); R.antenna.rotation.x = -0.4 * env(0.3, 1.4);
+      const mono = env(1.9, 2.8); P.sh1 = -0.8 + (-2.4 + 0.8) * mono; P.el1 = -1.4 + (-2.2 + 1.4) * mono; P.z1 = -0.3 * mono;
+      for (const [key, at] of [['p1', 2.0], ['p2', 2.45]]) if (u > at) once(key, () => {
+        for (const sd of [-1, 1]) this.smoke.emit(14, { pos: R.pack.localToWorld(new THREE.Vector3(sd * 0.22, 1.3, -0.43)), posJitter: 0.05, dir: new THREE.Vector3(0, 1, 0), spread: 0.25, speed: [1.5, 3], life: [0.9, 1.6], size: [0.2, 0.35], grow: 3, ramp: 'steam', drag: 1.5 });
+        this.snd('sizzle', {}, R.x);
+      });
+      const watch = env(2.95, 4.1); P.sh0 = P.sh0 * (1 - watch) + -1.0 * watch; P.el0 = P.el0 * (1 - watch) + -1.6 * watch; P.neckX = (P.neckX ?? 0) * (1 - watch) + 0.45 * watch;
+      if (u > 3.3) once('tick', () => this.snd('clang', { gain: 0.25, soft: 1 }, R.x));
+    } else if (kind === 'smooth') {
+      // copies your bot move for move, mirrored, then glitches
+      const O = this.robots[0], cp = env(0, 2.8);
+      if (cp > 0) {
+        P.sh0 = O.arms[0].shoulder.rotation.x; P.el0 = O.arms[0].elbow.rotation.x; P.sh1 = O.arms[1].shoulder.rotation.x; P.el1 = O.arms[1].elbow.rotation.x;
+        P.z0 = O.arms[0].shoulder.rotation.z; P.z1 = O.arms[1].shoulder.rotation.z; P.lean = O.body.rotation.x; P.roll = -O.body.rotation.z; P.spine = O.torso.rotation.x;
+        P.crouch = Math.max(0, -O.body.position.y * 2); P.bob = 0; P.x = R.x + (O.root.position.x - O.x) * -1;
+      }
+      const gl = env(2.9, 3.7);
+      if (gl > 0) {
+        P.x += (Math.random() - 0.5) * 0.25 * gl; P.roll = (Math.random() - 0.5) * 0.3 * gl; P.neckZ = (Math.random() - 0.5) * 0.8 * gl;
+        if (Math.random() < 0.3) for (const m of R.flashMats) m.emissive.setRGB(0.4 * gl, 0.1 * gl, 0.5 * gl);
+        if (u > 3.0) once('glitch', () => { this.snd('zap', { gap: 0 }, R.x); this.burst(head(), 'charge', 30, 3); });
+      }
+    }
+    if (u > 4.25) { guard(); P.x = R.x; }
+  }
+
+  // ---- sudden death ----------------------------------------------------------------------------
+  // lightning from the nearest corner post into the bot
+  shock(R, dmg) {
+    const c = R.chestWorld(), post = new THREE.Vector3(Math.sign(R.x || 1) * RING, 2.9, (Math.random() < 0.5 ? -1 : 1) * RING);
+    const pts = [], n = 14;
+    for (let k = 0; k <= n; k++) { const u = k / n, p = post.clone().lerp(c, u); if (k && k < n) p.add(new THREE.Vector3(rand(-0.35, 0.35), rand(-0.35, 0.35), rand(-0.35, 0.35))); pts.push(p); }
+    for (const [w, op] of [[0.05, 0.9], [0.14, 0.3]]) {
+      const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0), 60, w, 5), new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }));
+      this.scene.add(m); this.transients.push({ mesh: m, t0: this.now, life: 260 / this.turnSpeed, fade: true });
+    }
+    this.burst(c, 'spark', 50, 7, { gravity: -9, drag: 0.6, size: [0.03, 0.06] });
+    this.fx.emit(30, { pos: c, posJitter: 0.5, dir: new THREE.Vector3(0, 1, 0), spread: 1, speed: [1, 3], life: [0.2, 0.5], size: [0.1, 0.2], ramp: 'charge', drag: 1 });
+    this.light(c, 0x8fc8ff, 60, 260);
+    this.snd('zap', { gap: 0 }, R.x); this.snd('sizzle', {}, R.x);
+    this.float(R.headWorld(), `-${dmg} SHOCK`, '#9fd4ff');
+    this.hurt(R, 0.6); this.shake = Math.max(this.shake, 0.25);
+  }
+
   // ---- one turn ----------------------------------------------------------------------------
   playTurn(ev, speed = 1) {
     // the first turn can cut the ring walk short (a slow machine, a skip): the fight still starts on the bell
     if (this.intro && this.intro.t < INTRO - 0.6) this.sfx.play('bell');
+    const wasLive = this.suddenDeath;
     this.setState(ev.bots.map((b) => ({ ...b.before, hp: b.before.hp })));
+    // sudden death: a title on the first live turn, and the ropes crackle blue from then on
+    const sd = ev.bots.some((b) => b.shockTaken > 0);
+    if (sd && !wasLive) { this.sdT = this.realT; this.sfx.play('finish', {}); this.cheer = 1; }
+    this.suddenDeath = sd;
     this.turnT = 0; this.turnSpeed = speed; this.playing = true; this.fightOn = true;
     const scarsNow = this.robots.map((R) => ({ soot: R.scars.soot, blast: R.scars.blast, parts: R.scars.parts ?? 0, cuts: R.scars.cuts ?? 0 }));
     const scarsNext = scarsAfterTurn(scarsNow, ev);
@@ -982,6 +1111,12 @@ export class Arena3D {
         me.burning = true; this.snd('sizzle', {}, me.x); this.burst(me.chestWorld(), 'fire', 40, 3); this.float(me.headWorld(), `-${b.burnTaken} BURN`, '#ffb070'); this.hurt(me, 0.4);
         me.hp = b.after.hp; this.scarUp(me, scarsNext[i], 'burn');
         if (koSide[i] && !me.fall && !me.dazed) { if (this.koOverride) this.finishHim(me, them, 'burn'); else this.knockout(me, them, 'burn'); }
+      });
+      // sudden death: the live ring shocks it
+      if (b.shockTaken) at(1.25, () => {
+        this.shock(me, b.shockTaken);
+        me.hp = b.after.hp; this.scarUp(me, scarsNext[i], 'burn');
+        if (koSide[i] && !me.fall && !me.dazed) { if (this.koOverride) this.finishHim(me, them, 'burn'); else this.finishHim(me, them, 'axe'); }
       });
       if (b.burnOut) at(1.0, () => { me.burning = false; this.puff(me.chestWorld(), 'steam', 40); this.float(me.headWorld(), 'FIRE OUT', '#9fdcff', true); });
       at(1.45, () => { me.burning = b.after.burn > 0 && !me.fall; me.frozen = b.after.frozen > 0 && !me.fall; me.hp = b.after.hp; this.scarUp(me, scarsNext[i]); });
@@ -1341,6 +1476,12 @@ export class Arena3D {
       this.koTitle.style.opacity = clamp01(u / 0.15) * (1 - clamp01((u - 2.6) / 0.6));
       this.koTitle.style.transform = `translate(-50%,-50%) scale(${1.6 - 0.6 * eo(clamp01(u / 0.25)) + u * 0.02})`;
     } else this.koTitle.style.opacity = 0;
+    { const u = this.realT - this.sdT, h = this.el.clientHeight;
+      this.sdTitle.style.fontSize = Math.round(h * 0.1) + 'px';
+      this.sdTitle.style.opacity = clamp01(u / 0.12) * (1 - clamp01((u - 1.6) / 0.3));
+      this.sdTitle.style.transform = `translate(-50%,-50%) scale(${1.6 - 0.6 * eo(clamp01(u / 0.2)) + Math.max(0, u) * 0.03})`;
+      const live = this.suddenDeath ? 0.6 + Math.random() * 0.9 : 0;
+      for (const m of this.ropeMats ?? []) m.emissive.setRGB(0.25 * live, 0.55 * live, 1.0 * live); }
     if (this.finishing) {
       const u = this.realT - this.finishing.t0, h = this.el.clientHeight;
       this.finishTitle.style.fontSize = Math.round(h * 0.12) + 'px';

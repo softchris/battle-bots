@@ -88,7 +88,7 @@ The arena POSTs this to your webhook every turn:
 
 ```json
 {
-  "turn": 12, "maxTurns": 40, "distance": 3,
+  "turn": 12, "maxTurns": 200, "distance": 3,
   "you":   { "hp": 64, "maxHp": 100, "energy": 35, "position": 3, "burning": 0, "frozen": false, "lastAction": "laser", "history": ["..."] },
   "enemy": { "hp": 40, "maxHp": 120, "energy": 50, "position": 6, "burning": 2, "frozen": false, "lastAction": "energy-shield", "history": ["..."] },
   "rules": {
@@ -116,7 +116,7 @@ Your bot replies (via Respond to Webhook):
 - Each bot starts with 100 HP and 50 energy (max 100), and regains 5 energy every turn. Some enemies have tougher stats.
 - An unaffordable, invalid or missing action counts as standing still.
 - Each weapon has a damage type. Each shield stops or halves some types, and none stops them all.
-- The match ends on a knockout, or after 40 turns. On time, the higher HP *percentage* wins.
+- The match goes on until someone falls. From turn 30 it's **sudden death**: the ropes go live and shock both bots every turn, 3 damage more each time, and shields don't help. If the shock would drop both at once, the one with the higher HP *percentage* hangs on with 1 HP.
 
 | Action | Energy | Effect |
 |---|---:|---|
