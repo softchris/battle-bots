@@ -11,9 +11,22 @@
 <link rel="stylesheet" href="/app.css">
 </head>
 <body class="is-build">
+<div class="menu" id="menu">
+  <div class="menu-inner">
+    <div class="menu-bots"><div class="menu-bot p1" id="menuBot0"></div><div class="menu-bot p2" id="menuBot1"></div></div>
+    <div class="menu-brand">n8n</div>
+    <h1>Battle Bots</h1>
+    <p>Your workflow is your bot.</p>
+    <div class="menu-buttons">
+      <button class="btn menu-btn" id="onePlayer">1 Player</button>
+      <button class="menu-btn soon" id="twoPlayers" disabled>2 Players <span>coming soon</span></button>
+    </div>
+    <div class="menu-foot">Build a bot, beat six opponents, one idea at a time. <span class="muted">Press Enter to start.</span></div>
+  </div>
+</div>
 <div class="app">
   <header class="topbar">
-    <div class="logo">n8n <b>Battle Bots</b></div>
+    <button class="logo" id="logoBtn" title="Back to the menu">n8n <b>Battle Bots</b></button>
     <div class="opp-wrap">
       <button class="opp" id="oppBtn" aria-haspopup="true">vs <b id="oppName">…</b> <span class="caret">▾</span></button>
       <div class="opp-menu" id="oppMenu" hidden></div>

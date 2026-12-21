@@ -772,4 +772,18 @@ document.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') $('backBtn').click();
   } else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
 });
+// ---------- the start menu ----------
+function showMenu() { $('menu').hidden = false; $('onePlayer').focus(); }
+function startOnePlayer() {
+  $('menu').hidden = true;
+  unlockAudio(); // this click is the one browsers want before any sound
+  if (!music) { music = new MenuMusic(); music.setEnabled(soundOn); }
+  if (document.body.classList.contains('is-build')) music.play();
+}
+$('menuBot0').innerHTML = robotSvg('#fd8925', '#ffb552'); $('menuBot1').innerHTML = robotSvg('#a06ff6', '#eb4b72');
+$('onePlayer').onclick = startOnePlayer;
+$('logoBtn').onclick = () => { if (document.body.classList.contains('is-fight')) exitFight(); showMenu(); };
+document.addEventListener('keydown', (e) => { if (!$('menu').hidden && e.key === 'Enter') { e.preventDefault(); startOnePlayer(); } });
+// a shared replay link goes straight to the fight; everything else starts at the menu
+if (/^\/r\//.test(location.pathname)) $('menu').hidden = true; else showMenu();
 init();
