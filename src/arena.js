@@ -24,6 +24,8 @@ export async function runMatch({ controllers, names, seed = Date.now(), stats = 
       if (replies[i].nodesRun) b.nodesRun = replies[i].nodesRun;
       b.ms = replies[i].ms ?? null;
       if (replies[i].error) b.error = replies[i].error;
+      // a canvas bot that answered but couldn't pick a move: say so, rather than "no reply"
+      if (b.note === 'no-response' && replies[i].error && replies[i].nodesRun?.length) b.note = 'no-move';
     });
     turns.push(event);
   }

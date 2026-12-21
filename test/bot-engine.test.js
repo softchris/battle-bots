@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { evaluate, blankBot, newNode, condition, outputsOf, controllerFrom } from '../public/bot-engine.js';
+import { evaluate, blankBot, newNode, condition, outputsOf, controllerFrom, startPlan } from '../public/bot-engine.js';
 import { runMatch, enemyController } from '../src/arena.js';
 import { rulesView } from '../src/engine.js';
 
@@ -111,4 +111,13 @@ test('adding the same check twice changes nothing', () => {
   const before = JSON.stringify(wf);
   assert.equal(addCheck(wf, step), null);
   assert.equal(JSON.stringify(wf), before);
+});
+
+test('a check line that goes back to Start ends with a clear no-move message', () => {
+  const w = startPlan();
+  w.connections['In laser range?'].main[1] = [{ node: 'Start', type: 'main', index: 0 }];
+  const r = evaluate(w, { distance: 7, self: { hp: 100, energy: 10, position: 2 }, enemy: { hp: 100, energy: 10, position: 9 }, turn: 1 });
+  assert.equal(r.action, null);
+  assert.equal(r.stuckAt, 'In laser range?');
+  assert.match(r.error, /In laser range\?.*false.*Start/);
 });

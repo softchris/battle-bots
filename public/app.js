@@ -390,6 +390,9 @@ function findingsFor(r) {
   for (const [nm, e] of group((b) => b.attack === 'blocked')) {
     out.push({ n: e.n, node: nm, text: `<b>${esc(nm)}</b> hit a shield ${plural(e.n, 'time')} and did nothing. ${esc(enemy.name === r.names[1] ? enemy.name : 'They')} had a shield up that stops ${esc(CONFIG.rules.actions[e.b.action]?.weapon ?? 'it')}.`, go: `Swap ${nm} for another weapon` });
   }
+  const noMove = new Map();
+  for (const b of mine) if (b.note === 'no-move') { const chk = (b.nodesRun ?? []).filter((nm) => ['if', 'switch'].includes(kindOf(wf.nodes.find((x) => x.name === nm) ?? {}))).at(-1) ?? null; const e = noMove.get(chk) ?? { n: 0, why: b.error }; e.n++; noMove.set(chk, e); }
+  for (const [chk, e] of noMove) out.push({ n: e.n + 1000, node: chk, text: `Your bot had no move on ${plural(e.n, 'turn')}: ${esc(e.why)}`, go: chk ? `Connect ${chk} to a move` : 'Connect every path to a move' });
   const burned = mine.reduce((s, b) => s + (b.burnTaken || 0), 0);
   if (burned >= 12) out.push({ n: burned / 6, text: `You burned for <b>${burned}</b> damage. A heat shield puts the fire out.`, fix: { name: 'Am I burning?', field: 'you.burning', op: 'gt', value: 0, move: 'heat-shield' }, go: 'Add “Am I burning? → Heat shield”' });
   const stuck = mine.filter((b) => b.frozen && (b.action === 'advance' || b.action === 'retreat')).length;
@@ -535,7 +538,7 @@ let view = store.get('view', '3d'), arena = null, arenaLoading = null, arenaMod 
 const scarsAt = (k) => (arenaMod && replay ? arenaMod.scarsFrom(replay.turns, k) : undefined);
 const is3d = () => view === '3d' && arena;
 const LABEL = { advance: 'ADVANCE', retreat: 'RETREAT', recharge: 'RECHARGE', idle: '\u2026', axe: 'AXE', flame: 'FLAMETHROWER', frost: 'FROST', laser: 'LASER', rocket: 'ROCKET', 'energy-shield': 'ENERGY SHIELD', 'heat-shield': 'HEAT SHIELD', 'kinetic-shield': 'KINETIC SHIELD' };
-const NOTE = { 'not-enough-energy': 'NO ENERGY', 'invalid-action': 'INVALID', 'no-response': 'NO REPLY' };
+const NOTE = { 'not-enough-energy': 'NO ENERGY', 'invalid-action': 'INVALID', 'no-response': 'NO REPLY', 'no-move': 'NO MOVE' };
 const TURN_MS = () => (is3d() ? 1900 : 1250);
 
 function enterFight(r, { fromLink = false } = {}) {
@@ -644,10 +647,10 @@ function highlightPlan(ev, k) {
   const st = k === 1 ? replay.start : replay.turns[k - 2].bots.map((x) => x.after);
   const d = Math.abs(st[0].position - st[1].position);
   const route = (b.nodesRun ?? []).filter((n) => !/^(start|arena trigger|send action)$/i.test(n));
-  const res = b.note ? `<span class="note">${NOTE[b.note]}${b.note === 'not-enough-energy' ? `: needed ${cost(b.requested)}, had ${st[0].energy}` : ''}</span>`
+  const res = b.note ? `<span class="note">${NOTE[b.note]}${b.note === 'not-enough-energy' ? `: needed ${cost(b.requested)}, had ${st[0].energy}` : b.note === 'no-move' && b.error ? `: ${esc(b.error)}` : ''}</span>`
     : b.attack === 'hit' ? `hit for ${b.damageDealt}` : b.attack === 'halved' ? `hit for ${b.damageDealt} (halved)` : b.attack === 'blocked' ? '<span class="note">blocked by a shield</span>' : b.attack === 'out-of-range' ? '<span class="note">missed: out of range</span>' : b.attack === 'too-close' ? '<span class="note">too close to fire</span>' : '';
   $('thisTurn').innerHTML = `<div class="k">Arena sent</div><code>distance ${d}</code> · <code>you.energy ${st[0].energy}</code> · <code>enemy.hp ${st[1].hp}</code>
-    <div class="k" style="margin-top:6px">Your bot answered</div>${route.length ? esc(route.join(' → ')) + ' → ' : ''}<span class="ans">${esc(b.requested ?? 'nothing')}</span> ${res ? '· ' + res : ''}`;
+    <div class="k" style="margin-top:6px">Your bot answered</div>${route.length ? esc(route.join(' → ')) + ' → ' : ''}<span class="ans">${esc(b.requested ?? 'no move')}</span> ${res ? '· ' + res : ''}`;
 }
 function renderHud(st) {
   st.forEach((s, i) => {
@@ -772,4 +775,18 @@ document.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') $('backBtn').click();
   } else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
 });
+// ---------- the start menu ----------
+function showMenu() { $('menu').hidden = false; $('onePlayer').focus(); }
+function startOnePlayer() {
+  $('menu').hidden = true;
+  unlockAudio(); // this click is the one browsers want before any sound
+  if (!music) { music = new MenuMusic(); music.setEnabled(soundOn); }
+  if (document.body.classList.contains('is-build')) music.play();
+}
+$('menuBot0').innerHTML = robotSvg('#fd8925', '#ffb552'); $('menuBot1').innerHTML = robotSvg('#a06ff6', '#eb4b72');
+$('onePlayer').onclick = startOnePlayer;
+$('logoBtn').onclick = () => { if (document.body.classList.contains('is-fight')) exitFight(); showMenu(); };
+document.addEventListener('keydown', (e) => { if (!$('menu').hidden && e.key === 'Enter') { e.preventDefault(); startOnePlayer(); } });
+// a shared replay link goes straight to the fight; everything else starts at the menu
+if (/^\/r\//.test(location.pathname)) $('menu').hidden = true; else showMenu();
 init();

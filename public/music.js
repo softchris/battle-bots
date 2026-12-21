@@ -22,7 +22,8 @@ export class MenuMusic {
     if (!this.ok) return;
     const c = this.ctx;
     this.out = c.createGain(); this.out.gain.value = 0;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 9000;
+    const top = c.sampleRate / 2 * 0.95; // half the sample rate: 8 kHz on a headset in call mode
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(9000, top); this.top = top;
     this.out.connect(lp).connect(c.destination);
     // a little room, from a short burst of decaying noise
     const n = Math.floor(c.sampleRate * 1.2), ir = c.createBuffer(2, n, c.sampleRate);
@@ -94,7 +95,7 @@ export class MenuMusic {
   }
   hat(t, v) {
     const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.noiseBuf; f.type = 'highpass'; f.frequency.value = 7000;
+    s.buffer = this.noiseBuf; f.type = 'highpass'; f.frequency.value = Math.min(7000, this.top * 0.8);
     s.connect(f).connect(g).connect(this.out); this.env(g, t, 0.001, v, 0.04); s.start(t, Math.random()); s.stop(t + 0.06);
   }
   bass(f, t, d) {

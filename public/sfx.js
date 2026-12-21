@@ -28,7 +28,9 @@ export class Sfx {
     const c = (this.ctx = ctx || audioContext());
     this.master = c.createGain(); this.master.gain.value = 1.3;
     // slow motion muffles everything through this filter
-    this.tone = c.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.frequency.value = 18000;
+    // the highest frequency this device can play: half its sample rate (only 8 kHz on a Bluetooth headset in call mode)
+    this.top = c.sampleRate / 2 * 0.95;
+    this.tone = c.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.frequency.value = this.top;
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
     this.master.connect(this.tone).connect(comp).connect(c.destination);
     // two seconds of white noise, reused by every noisy sound
@@ -46,8 +48,9 @@ export class Sfx {
   // slow motion: 0 = normal, 1 = deep and muffled
   setSlow(k) {
     if (!this.ok) return;
+    if (Math.abs(k - this.muffle) < 0.01) return; // called every frame: only touch the filter when slow motion changes
     this.muffle = k;
-    this.tone.frequency.setTargetAtTime(18000 - k * 16800, this.now(), 0.08);
+    this.tone.frequency.setTargetAtTime(Math.min(this.top, 18000 - k * 16800), this.now(), 0.08);
   }
 
   play(name, o = {}) {
@@ -76,8 +79,8 @@ export class Sfx {
     const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true; s.playbackRate.value = rate;
     s.connect(dest); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05); return s;
   }
-  filt(type, f, q = 1) { const b = this.ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; }
-  osc(type, f, t, dur, dest) { const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = f; o.connect(dest); o.start(t); o.stop(t + dur + 0.05); return o; }
+  filt(type, f, q = 1) { const b = this.ctx.createBiquadFilter(); b.type = type; b.frequency.value = Math.min(f, this.top); b.Q.value = q; return b; }
+  osc(type, f, t, dur, dest) { const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = Math.min(f, this.top); o.connect(dest); o.start(t); o.stop(t + dur + 0.05); return o; }
   shaper(amount = 20) {
     const s = this.ctx.createWaveShaper(), n = 1024, curve = new Float32Array(n);
     for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; curve[i] = Math.tanh(x * amount) / Math.tanh(amount); }
