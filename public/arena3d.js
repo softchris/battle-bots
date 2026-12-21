@@ -493,7 +493,7 @@ export class Arena3D {
     this.koTitle.textContent = 'KNOCKOUT'; this.overlay.appendChild(this.koTitle);
     this.finishTitle = this.koTitle.cloneNode(); this.finishTitle.style.top = '24%'; this.finishTitle.style.color = '#ffd9a8';
     this.finishTitle.style.textShadow = '0 0 40px rgba(255,40,20,.85),0 4px 24px rgba(0,0,0,.95)';
-    this.finishTitle.textContent = 'FINISH HIM'; this.overlay.appendChild(this.finishTitle);
+    this.finishTitle.textContent = 'FINAL BLOW'; this.overlay.appendChild(this.finishTitle);
     for (const ps of [this.fx, this.smoke, this.flashes, this.confetti, this.sky]) ps.points.material.uniforms.uScale.value = h * 1.15;
     this.state = null;
     this.clock = new THREE.Clock();
@@ -868,8 +868,7 @@ export class Arena3D {
         if (wpn === 'laser') { at(0.85, () => this.laser(me, them, outcome)); at(0.88, land); }
         if (wpn === 'frost') { at(0.82, () => this.frostBeam(me, them, outcome)); at(1.02, land); }
         if (wpn === 'flame') { at(0.8, () => { me.flaming = { until: 1.4, outcome }; this.snd('flame', { dur: 0.6 / speed }, me.x); }); at(0.98, land); }
-        const carry = koSide[1 - i] && other.after.hp + (other.burnTaken || 0) <= 0 && (outcome === 'hit' || outcome === 'halved') && (!this.koOverride || this.koOverride === 'rocket');
-        if (wpn === 'rocket') { at(0.8, () => this.rocket(me, them, outcome, carry)); if (outcome !== 'too-close') at(1.22, land); else at(0.95, () => this.float(me.headWorld(), 'TOO CLOSE', '#ffffff', true)); }
+        if (wpn === 'rocket') { at(0.8, () => this.rocket(me, them, outcome)); if (outcome !== 'too-close') at(1.22, land); else at(0.95, () => this.float(me.headWorld(), 'TOO CLOSE', '#ffffff', true)); }
         if (outcome === 'out-of-range') at(1.0, () => this.float(me.headWorld(), 'MISS', 'rgba(255,255,255,.75)', true));
       }
       // statuses at the end of the turn
@@ -935,7 +934,7 @@ export class Arena3D {
     this.winner = this.robots.every((b) => b.fall) ? 'draw' : winner;
   }
 
-  // the last hit leaves it out on its feet: FINISH HIM, then the winner finishes it in its own move
+  // the last hit leaves it out on its feet: FINAL BLOW, then the winner finishes it in its own move
   finishHim(R, A, cause) {
     const move = this.koOverride || (['axe', 'laser', 'rocket'].includes(cause) ? cause : 'axe');
     R.dazed = { t0: this.realT }; R.anim = null; R.burning = false; R.frozen = false; R.shield = null;
@@ -943,16 +942,22 @@ export class Arena3D {
     this.finishing = { t0: this.realT, R, A };
     this.cheer = 0.9; this.sfx.play('finish', {}); this.snd('groan', { voice: this.voice(R), gap: 0 }, R.x);
     const t = this.turnT, at = (dt, fn) => this.events.push({ t: t + dt, fn });
-    const go = 1.7; // turn-seconds of FINISH HIM before the blow
-    at(go - 0.4, () => { A.setWeapon(move); });
+    const go = 1.7; // turn-seconds of FINAL BLOW before the blow
     if (move === 'axe') {
-      at(go, () => { A.axeStyle = 'uppercut'; A.anim = { kind: 'attack', weapon: 'axe', style: 'uppercut', t0: this.turnT, reach: true }; });
-      at(go + 0.32, () => { this.snd('clang', { gain: 1.3 }, R.x); this.burst(R.chestWorld(), 'spark', 60, 8, { gravity: -9, drag: 0.6 }); this.knockout(R, A, 'axe'); });
+      // pull the axe off its back and raise it, sprint in if it's not close, then the uppercut
+      const need = Math.abs(R.x - A.x) > 1.7, to = R.x - A.facing * 1.5, dist = Math.abs(to - A.x);
+      const g2 = go + 0.75, run = need ? 0.3 + dist * 0.06 : 0, hit = g2 + run;
+      at(1.1, () => { A.anim = { kind: 'draw', t0: this.turnT }; });
+      if (need) at(g2 - 0.05, () => { A.anim = { kind: 'walk', t0: this.turnT, from: A.x, to, dur: run, steps: Math.max(1, Math.round(dist / 1.3)), sprint: true }; this.snd('whoosh', { big: 0.8 }, A.x); });
+      at(hit + 0.02, () => { A.axeStyle = 'uppercut'; A.anim = { kind: 'attack', weapon: 'axe', style: 'uppercut', t0: this.turnT, reach: true }; });
+      at(hit + 0.34, () => { this.snd('clang', { gain: 1.3 }, R.x); this.burst(R.chestWorld(), 'spark', 60, 8, { gravity: -9, drag: 0.6 }); this.knockout(R, A, 'axe'); });
     } else if (move === 'laser') {
+      at(go - 0.4, () => A.setWeapon('laser'));
       at(go, () => { A.anim = { kind: 'attack', weapon: 'laser', t0: this.turnT, reach: false }; });
       at(go + 0.25, () => this.laser(A, R, 'hit'));
       at(go + 0.28, () => this.knockout(R, A, 'laser'));
     } else {
+      at(go - 0.4, () => A.setWeapon('rocket'));
       at(go, () => { A.anim = { kind: 'attack', weapon: 'rocket', t0: this.turnT, reach: false }; });
       at(go + 0.2, () => this.rocket(A, R, 'hit', true));
       at(go + 0.62, () => this.knockout(R, A, 'rocket'));
@@ -1113,7 +1118,7 @@ export class Arena3D {
     const m = this.rocketMesh();
     this.scene.add(m);
     const peak = Math.max(1.4, from.distanceTo(to) * 0.22);
-    this.transients.push({ mesh: m, t0: this.now, life: 420 / this.turnSpeed, rocket: { from, to, peak, facing: A.facing, carry } });
+    this.transients.push({ mesh: m, t0: this.now, life: 420 / this.turnSpeed, rocket: { from, to, peak: carry ? 0.6 : peak, facing: A.facing, carry } });
     this.puff(from, 'smoke', 25); this.burst(from, 'fire', 25, 3, { dir: new THREE.Vector3(-A.facing, 0.3, 0) });
     this.light(from, 0xff8a3a, 60, 200);
   }
@@ -1240,11 +1245,11 @@ export class Arena3D {
     if (this.cine) {
       // low and close on the falling bot, sliding round as it goes down, then a slow pull back
       const { R, A } = this.cine, F = R.fall, u = this.realT - this.cine.t0;
-      const com = F ? F.p.clone() : R.chestWorld();
+      const com = F ? F.p.clone() : this.finishing ? A.chestWorld().lerp(R.chestWorld(), 0.55) : R.chestWorld();
       const after = this.koT ? clamp01((this.realT - this.koT - 1.2) / 3) : 0;
       const side = Math.sign(A.x - R.x) || 1;
       const orbit = -0.5 + u * 0.12;
-      const dist = 6.2 + eio(after) * 6;
+      const dist = 6.2 + eio(after) * 6 + (this.finishing && !F ? Math.abs(A.x - R.x) * 0.45 : 0);
       let want;
       if (F?.style === 'rocket') {
         // ride along beside it over the crowd, hold on the fireworks, then come back to the winner
@@ -1312,9 +1317,19 @@ export class Arena3D {
     const inj = clamp01((0.65 - hpFrac) / 0.65);
     const limp = clamp01(R.scars.blast * 0.9 + inj * 0.45);
     if (a?.kind === 'walk') {
-      const u = seg(tt, a.t0, a.t0 + 0.4 * (1 + limp * 1.1)); x = a.from + (a.to - a.from) * eio(u); if (u >= 1) { R.x = a.to; R.anim = null; }
-      walk = Math.sin(u * Math.PI * 2) * (u < 1 ? 1 : 0); bob += Math.abs(walk) * 0.06 - Math.max(0, -walk) * limp * 0.12;
-      const stepN = Math.floor(u * 2 + 0.25); if (u < 1 && stepN !== a.stepN) { a.stepN = stepN; this.snd('step', { heavy: 1 + limp * 0.4, gap: 0.08 }, x); }
+      const n = a.steps ?? 1, u = seg(tt, a.t0, a.t0 + (a.dur ?? 0.4 * (1 + limp * 1.1))); x = a.from + (a.to - a.from) * (a.sprint ? u * u * (3 - 2 * u) * 0.3 + u * 0.7 : eio(u)); if (u >= 1) { R.x = a.to; R.anim = null; }
+      walk = Math.sin(u * Math.PI * 2 * n) * (u < 1 ? 1 : 0) * (a.sprint ? 1.5 : 1); bob += Math.abs(walk) * 0.06 - Math.max(0, -walk) * limp * 0.12;
+      if (a.sprint && u < 1) { lean += 0.28 * Math.sin(Math.min(1, u * 4) * Math.PI / 2); sh1 = -0.8 - walk * 0.5; el1 = -1.6; }
+      const stepN = Math.floor(u * 2 * n + 0.25); if (u < 1 && stepN !== a.stepN) { a.stepN = stepN; this.snd('step', { heavy: 1 + limp * 0.4, gap: 0.08 }, x); }
+    }
+    if (a?.kind === 'draw') {
+      const u = tt - a.t0, reach = eio(seg(u, 0, 0.3)), pull = eio(seg(u, 0.36, 0.62)), down = eio(seg(u, 1.05, 1.3));
+      if (u >= 0.33 && !a.drawn) { a.drawn = true; R.setWeapon('axe'); R.weaponShow = 1; this.snd('shing', {}, R.x); }
+      if (u >= 0.62 && !a.glint) { a.glint = true; const p = R.muzzleWorld(); this.burst(p, 'spark', 26, 3, { size: [0.03, 0.06] }); this.light(p, 0xfff2d0, 35, 260); }
+      // behind the head (-3.1), then up high with the blade to the sky (-2.6, straight elbow), then back to guard
+      sh0 = -0.9 + (-2.2 * reach) + (0.5 * pull) + (1.7 * down); el0 = -1.3 + (-0.6 * reach) + (1.75 * pull) + (-1.15 * down);
+      spine = 0.06 - 0.18 * reach * (1 - down); twist = 0.25 * reach * (1 - pull);
+      if (u > 1.35) R.anim = null;
     }
     if (a?.kind === 'bump') { const u = seg(tt, a.t0, a.t0 + 0.35); x = R.x + Math.sin(u * Math.PI) * 0.2 * R.facing; if (u >= 1) R.anim = null; }
     if (a?.kind === 'struggle' && !a.heard) { a.heard = true; this.snd('creak', {}, R.x); }
@@ -1680,9 +1695,10 @@ export class Arena3D {
       const m = tr.mesh; m.visible = true;
       if (tr.light != null) { m.intensity = tr.light * (1 - u) ** 2; continue; }
       if (tr.rocket) {
-        const { from, to, peak, facing } = tr.rocket, k = eio(u);
-        const p = from.clone().lerp(to, k); p.y += Math.sin(k * Math.PI) * peak;
-        const ahead = from.clone().lerp(to, Math.min(1, k + 0.02)); ahead.y += Math.sin(Math.min(1, k + 0.02) * Math.PI) * peak;
+        const { from, to, peak, facing, carry } = tr.rocket, k = carry ? u : eio(u);
+        // the finisher's rocket rises a little off the shoulder, then levels out to hit the chest square on
+        const at = (q) => { const p = from.clone().lerp(to, q); if (carry) p.y = to.y + (from.y - to.y) * (1 - q) ** 2 + peak * 4 * q * (1 - q) ** 2; else p.y += Math.sin(q * Math.PI) * peak; return p; };
+        const p = at(k), ahead = at(Math.min(1, k + 0.02)); if (k >= 0.98) ahead.copy(p).x += facing * 0.1;
         m.position.copy(p); m.lookAt(ahead); m.rotateY(-Math.PI / 2);
         this.fx.emit(10, { pos: p, dir: new THREE.Vector3(-facing, 0, 0), spread: 0.2, speed: [1, 3], life: [0.12, 0.25], size: [0.12, 0.22], grow: 1.5, ramp: 'fire', drag: 2 });
         this.smoke.emit(4, { pos: p, speed: [0.1, 0.5], life: [0.7, 1.3], size: [0.25, 0.4], grow: 3, ramp: 'smoke', posJitter: 0.05 });

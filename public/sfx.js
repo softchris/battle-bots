@@ -186,7 +186,14 @@ export class Sfx {
     this.crackle(t + 0.1, 0.8, pan, 0.12, 1500);
   }
 
-  // FINISH HIM: a big drum hit under a low gong
+  // a blade drawn: a rising metallic ring
+  shing({ pan = 0 } = {}) {
+    const c = this.ctx, t = this.now();
+    const g = c.createGain(), hp = this.filt('bandpass', 3000, 4); g.connect(this.out(pan, 0.25)); hp.connect(g);
+    this.noise(t, 0.35, hp); hp.frequency.exponentialRampToValueAtTime(Math.min(this.top, 7000), t + 0.3); this.env(g, t, 0.01, 1, 0.33);
+    for (const [f, a] of [[2100, 1], [3170, 0.6], [4630, 0.35]]) { const s = c.createGain(); s.connect(this.out(pan, 0.06 * a)); this.osc('sine', Math.min(this.top, f), t + 0.12, 0.7, s); this.env(s, t + 0.12, 0.005, 1, 0.7); }
+  }
+  // FINAL BLOW: a big drum hit under a low gong
   finish({ pan = 0 } = {}) {
     const c = this.ctx, t = this.now();
     this.thump(t, 90, 32, 0.9, 1.0, pan);
