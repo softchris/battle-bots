@@ -813,6 +813,8 @@ export class Arena3D {
 
   // ---- one turn ----------------------------------------------------------------------------
   playTurn(ev, speed = 1) {
+    // the first turn can cut the ring walk short (a slow machine, a skip): the fight still starts on the bell
+    if (this.intro && this.intro.t < INTRO - 0.6) this.sfx.play('bell');
     this.setState(ev.bots.map((b) => ({ ...b.before, hp: b.before.hp })));
     this.turnT = 0; this.turnSpeed = speed; this.playing = true; this.fightOn = true;
     const scarsNow = this.robots.map((R) => ({ soot: R.scars.soot, blast: R.scars.blast, parts: R.scars.parts ?? 0, cuts: R.scars.cuts ?? 0 }));
@@ -1120,7 +1122,7 @@ export class Arena3D {
 
   // ---- per frame ---------------------------------------------------------------------------
   frame(fixedDt, skipRender) {
-    const realDt = fixedDt ?? Math.min(0.05, this.clock.getDelta());
+    const realDt = fixedDt ?? Math.min(0.1, this.clock.getDelta()); // keeps time down to 10 fps, so slow laptops still hear every turn
     this.realT += realDt;
     // slow motion on the knockout: a hard drop at the hit, slow through the flight, back to speed after the landing
     if (this.slowmo) {
@@ -1199,6 +1201,8 @@ export class Arena3D {
       this.camera.position.lerp(pos, 0.03 + this.focus * 0.03);
       this.controls.target.lerp(new THREE.Vector3(mid * 0.9, 1.9 + 0.2 * this.focus, 0), 0.06);
     }
+    // a director (the trailer) can place the camera itself: director(camera, target, dt)
+    if (this.director) this.director(this.camera, this.controls.target, dt);
     this.controls.update();
     if (this.shake > 0.001) {
       const s = this.shake;
@@ -1275,6 +1279,15 @@ export class Arena3D {
     R.iceShell.visible = R.iceT > 0.02; R.iceShell.scale.setScalar(Math.max(0.001, R.iceT));
     if (R.frozen) { bob *= 0.1; walk = 0; }
 
+    // the winner, once the loser has landed: turns to the crowd, arms up and pumping, like a boxer
+    const vic = this.winner === this.robots.indexOf(R) && this.koT != null ? eio(clamp01((this.realT - this.koT - 0.9) / 0.7)) : 0;
+    if (vic > 0) {
+      const tv = this.realT - this.koT, pump = Math.sin(tv * 6.5) * 0.24, mix = (a0, b0) => a0 + (b0 - a0) * vic;
+      sh0 = mix(sh0, -2.9 + pump); el0 = mix(el0, -0.2); sh1 = mix(sh1, -2.9 - pump); el1 = mix(el1, -0.2);
+      spine = mix(spine, -0.14); lean = mix(lean, -0.08); armTwist = mix(armTwist, 0);
+      bob += Math.abs(Math.sin(tv * 6.5)) * 0.08 * vic; crouchA = mix(crouchA, 0); rise = mix(rise, 0.04);
+    }
+
     // a damaged bot's idle wobbles and its head hangs to one side; now and then it twitches
     if (!R.frozen && inj > 0.3 && Math.random() < dt * inj * 1.5) R.twitchT = now;
     const twitch = R.twitchT ? Math.max(0, 1 - (now - R.twitchT) / 160) : 0;
@@ -1289,7 +1302,12 @@ export class Arena3D {
     if (crouchA) { L[0].hip.rotation.x -= crouchA * 0.8; L[1].hip.rotation.x -= crouchA * 0.8; }
     Ar[0].shoulder.rotation.x = sh0; Ar[0].elbow.rotation.x = el0; Ar[0].shoulder.rotation.z = armTwist;
     Ar[1].shoulder.rotation.x = sh1; Ar[1].elbow.rotation.x = el1;
-    R.neck.rotation.x = -spine * 0.5 + inj * 0.15;
+    if (vic > 0) {
+      // face out over the crowd, arms spread into a V
+      R.root.rotation.y = (R.facing > 0 ? Math.PI / 2 : -Math.PI / 2) - R.facing * 1.3 * vic;
+      Ar[0].shoulder.rotation.z = -0.42 * vic; Ar[1].shoulder.rotation.z = 0.42 * vic;
+    }
+    R.neck.rotation.x = -spine * 0.5 + inj * 0.15 - vic * 0.25;
     R.neck.rotation.z = inj * 0.28 * R.facing + twitch * 0.3;
     R.root.position.y = 0; R.root.updateMatrixWorld(true);
     this.damageFx(R, dt, now, inj);

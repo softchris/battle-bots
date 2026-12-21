@@ -7,7 +7,7 @@
 <meta name="description" content="Build a bot in n8n, point it at the arena and watch it play turn by turn. A single-player campaign that teaches workflow logic.">
 <meta property="og:title" content="n8n Battle Bots">
 <meta property="og:description" content="Your workflow is your bot. Build it in n8n, then watch every decision light up the node that made it.">
-<meta property="og:image" content="https://softchris.github.io/battle-bots/images/battle-bots-3d-poster-play.jpg">
+<meta property="og:image" content="https://softchris.github.io/battle-bots/images/battle-bots-trailer-poster-play.jpg">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="images/n8n-logo.svg">
@@ -118,7 +118,7 @@
   <div class="wrap">
     <div class="caps"><i class="cdot"></i><span class="cap pink">n8n battle bots</span><i class="cdot"></i><span class="cap">3D arena</span><i class="cdot"></i></div>
     <h1>Your workflow is your bot</h1>
-    <p class="lead">Build a bot in n8n, point the arena at its webhook and watch it fight in a 3D ring, turn by turn. Every decision lights up the node that made it.</p>
+    <p class="lead">Build your bot as a workflow on an n8n-style canvas, then watch it fight in a 3D ring, turn by turn, with every decision lighting up the node that made it. Each opponent teaches one idea. Take your bot to n8n when you want more.</p>
     <div class="btns">
       <a class="btn primary" href="#demo">Watch the demo</a>
       <a class="btn" href="#start">Get started</a>
@@ -129,22 +129,22 @@
 
 <div class="wrap">
   <div class="video" id="demo">
-    <video controls preload="metadata" playsinline poster="images/battle-bots-3d-poster.jpg">
-      <source src="video/battle-bots-3d-demo.mp4" type="video/mp4">
-      <a href="video/battle-bots-3d-demo.mp4">Download the MP4</a>
+    <video controls preload="metadata" playsinline poster="images/battle-bots-trailer-poster.jpg">
+      <source src="video/battle-bots-trailer.mp4" type="video/mp4">
+      <a href="video/battle-bots-trailer.mp4">Download the MP4</a>
     </video>
-    <p>Build a bot from a Webhook, a Switch and four actions, watch both robots walk out to the ring, follow the fight beside the workflow that runs it, and stay for the knockout. 58 seconds, with sound.</p>
+    <p>Your bot is a plan you build on the canvas: every node you lay down is a move your robot makes. Then the bell, a rocket, frost, an uppercut out of the ring, and the winner plays to the crowd. 40 seconds, with sound.</p>
   </div>
 </div>
 
 <section id="how">
   <div class="wrap">
     <h2>How it works</h2>
-    <p class="intro">The arena runs the game. Your n8n workflow makes the decisions. Each turn is one round trip: the game state goes out, one action comes back.</p>
+    <p class="intro">Your bot is a plan. Moves take one turn each; IF and Switch checks look at the game and pick the path without using a turn. The arena runs the fight; your plan makes the decisions.</p>
     <div class="grid3">
-      <div class="card"><span class="n">01</span><h3>Start the arena</h3><p>Run <code>node server.js</code>. No dependencies. The arena opens on <code>localhost:3000</code>.</p></div>
-      <div class="card"><span class="n">02</span><h3>Build your bot</h3><p>Import the starter workflow: a Webhook trigger, an IF, two Edit Fields nodes and Respond to Webhook. Activate it.</p></div>
-      <div class="card"><span class="n">03</span><h3>Battle</h3><p>Paste the production webhook URL into the arena and press Battle. The match is simulated, then replayed in a 3D ring, with the nodes that made each decision lit up.</p></div>
+      <div class="card"><span class="n">01</span><h3>Build your bot</h3><p>Start from one IF and two moves on the canvas. Drag in moves and checks, connect them, and use <b>Try a turn</b> to see which move your bot picks.</p></div>
+      <div class="card"><span class="n">02</span><h3>Read the scouting report</h3><p>Each opponent comes with how it fights and one change to make to your plan. Add it with a click, or make it yourself.</p></div>
+      <div class="card"><span class="n">03</span><h3>Ready: fight</h3><p>Your plan lights up on the left while the robots fight on the right. Then you're back on your bot with a debrief and the next opponent.</p></div>
     </div>
   </div>
 </section>
@@ -158,9 +158,9 @@
       <div class="card"><span class="n">Ring walk</span><h3>Before the bell</h3><p>Both robots walk out, hop the ropes, play to the crowd and shadow-box.</p></div>
       <div class="card"><span class="n">Weapons</span><h3>Five ways to hurt</h3><p>An axe that swings a different way each time, a flamethrower, a frost cannon that freezes, a laser and rockets. Three shields to stop them.</p></div>
       <div class="card"><span class="n">Damage</span><h3>Scars that stay</h3><p>Soot from fire, scorch from rockets, parts knocked off. A hurt robot limps, smokes and sparks.</p></div>
-      <div class="card"><span class="n">Knockouts</span><h3>Slow motion</h3><p>The final blow plays in slow motion. The loser hits the canvas, or goes over the ropes when it's near them.</p></div>
+      <div class="card"><span class="n">Knockouts</span><h3>Slow motion</h3><p>The final blow plays in slow motion. The loser hits the canvas, or goes over the ropes when it's near them, and the winner turns to the crowd with its arms up.</p></div>
       <div class="card"><span class="n">Crowd</span><h3>A room that reacts</h3><p>The crowd gets louder through the fight, jumps on big hits and goes wild with confetti on a win.</p></div>
-      <div class="card"><span class="n">Sound</span><h3>No audio files</h3><p>Footsteps, weapons, hits, robot groans and the crowd, all synthesised in the browser. Toggle it in the playback bar.</p></div>
+      <div class="card"><span class="n">Sound</span><h3>No audio files</h3><p>Music while you build, then the bell, footsteps, weapons, hits, robot groans and the crowd, all synthesised in the browser. One switch turns it off.</p></div>
     </div>
   </div>
 </section>
@@ -195,17 +195,17 @@
 <section id="campaign">
   <div class="wrap">
     <h2>The campaign</h2>
-    <p class="intro">Six enemy bots. Each one teaches a piece of workflow logic, and beating it unlocks the next.</p>
+    <p class="intro">Six enemy bots. Each one teaches one idea, unlocks a few moves, and adds one step to your plan.</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>#</th><th>Enemy</th><th>What it teaches</th></tr></thead>
+        <thead><tr><th>#</th><th>Enemy</th><th>Unlocks</th><th>The one change that beats it</th></tr></thead>
         <tbody>
-          <tr><td>1</td><td>Training Dummy</td><td>The webhook contract. The starter workflow already wins.</td></tr>
-          <tr><td>2</td><td>Plinker</td><td>Energy: an IF that recharges before you run dry.</td></tr>
-          <tr><td>3</td><td>Turtle</td><td>Picking the right weapon: its energy shield stops lasers and rockets, nothing else.</td></tr>
-          <tr><td>4</td><td>Berserker</td><td>Keeping your distance: a Switch on distance, and frost to stop it advancing.</td></tr>
-          <tr><td>5</td><td>The Accountant</td><td>Combining conditions on your energy and the enemy's.</td></tr>
-          <tr><td>6</td><td>The Mimic<span class="boss">BOSS</span></td><td>Unpredictability: use history, a Code node or an AI agent.</td></tr>
+          <tr><td>1</td><td>Training Dummy</td><td>Advance, Laser, IF on <code>distance</code></td><td>None: the starter plan wins.</td></tr>
+          <tr><td>2</td><td>Plinker</td><td>Recharge, <code>you.energy</code></td><td>Add <i>Low on energy? → Recharge</i>.</td></tr>
+          <tr><td>3</td><td>Turtle</td><td>Flame, Axe</td><td>Change your laser check to <i>Flame range? → Flame</i>.</td></tr>
+          <tr><td>4</td><td>Berserker</td><td>Frost, Retreat, <code>enemy.frozen</code></td><td>Add <i>Frost range? → Frost</i>.</td></tr>
+          <tr><td>5</td><td>The Accountant</td><td>Rocket, Heat shield, <code>enemy.lastAction</code></td><td>Add <i>Frozen? → Laser</i>.</td></tr>
+          <tr><td>6</td><td>The Mimic<span class="boss">BOSS</span></td><td>Switch, every field</td><td>No fixed answer: a Switch on what it just did, or export to n8n and add a Code node or an AI Agent.</td></tr>
         </tbody>
       </table>
     </div>
@@ -215,22 +215,21 @@
 <section id="start">
   <div class="wrap">
     <h2>Get started</h2>
-    <p class="intro">You need Node 20 or later and an n8n instance: local, self-hosted or n8n Cloud.</p>
+    <p class="intro">You need Node 20 or later, or Docker. n8n is optional: you build your bot in the game.</p>
     <div class="grid2">
       <div style="min-width:0">
 <pre>git clone https://github.com/softchris/battle-bots
 cd battle-bots
 node server.js
 
-<span class="k"># optional: light up nodes in the replay</span>
-N8N_API_URL=http://localhost:5678 \
-N8N_API_KEY=&lt;your key&gt; node server.js</pre>
+<span class="k"># or with Docker, n8n included</span>
+docker compose up -d</pre>
       </div>
       <ol class="steps">
-        <li><strong>Import</strong> <code>n8n/starter-bot.json</code> into n8n and activate it.</li>
-        <li><strong>Open</strong> <code>localhost:3000</code> and paste the production webhook URL (<code>/webhook/battle-bot</code>).</li>
-        <li><strong>Press Battle.</strong> Beat the Training Dummy, then edit your workflow for the next enemy.</li>
-        <li><strong>No n8n yet?</strong> Pick Built-in bot in the arena to watch the reference strategies.</li>
+        <li><strong>Open</strong> <code>localhost:3000</code>. Your bot is already on the canvas.</li>
+        <li><strong>Press Ready</strong> and beat the Training Dummy.</li>
+        <li><strong>Follow the scouting report</strong> for each next opponent: one change at a time.</li>
+        <li><strong>Take it to n8n:</strong> Export to n8n turns your plan into a workflow you can keep building on.</li>
       </ol>
     </div>
   </div>

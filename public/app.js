@@ -3,6 +3,8 @@
 
 import { evaluate, kindOf, FIELDS, OPERATORS, ACTIONS, fieldOf, fieldExpr, condition, connect, targetOf, renameNode, moveOf, setMove, examplePlan, startPlan, exportForN8n, insertCheck, applyStep, hasStep, switchRule, uid } from './bot-engine.js';
 import { PlanEditor, MOVES, GROUP_COLOR, conditionText, graphToWorkflow } from './editor.js';
+import { unlockAudio } from './sfx.js';
+import { MenuMusic } from './music.js';
 
 // ---------- small helpers ----------
 const $ = (id) => document.getElementById(id);
@@ -242,7 +244,7 @@ function renderInspector() {
 function howHtml() {
   return `<div class="sec"><div class="label">How your bot runs</div>
     <p>Each turn the arena asks your bot for one move. Moves play one per turn, following the arrows. Checks look at the game and pick the path; they don't use a turn.</p>
-    <p>An arrow back up the plan repeats that part. A move with no arrow out starts again from Start.</p>
+    <p>An arrow back up the plan repeats that part. A move with no line out goes back to Start, the same as drawing a line to Start.</p>
     <p class="muted small">Click a node to change it. Use <b>Try a turn</b> above to see which move your bot picks.</p></div>`;
 }
 
@@ -281,9 +283,12 @@ function wireScout(el) {
 function nodeHtml(n) {
   const k = kindOf(n);
   const targets = (except) => wf.nodes.filter((x) => x.name !== except && kindOf(x) !== 'trigger' && !x.type.endsWith('.stickyNote'));
-  const targetSelect = (from, output, none = 'nothing: start again') => {
+  const startNode = wf.nodes.find((x) => kindOf(x) === 'trigger');
+  const targetSelect = (from, output, none = 'back to Start') => {
     const cur = targetOf(wf, from, output);
-    return `<select data-out="${output}"><option value="">${none}</option>${targets(from).map((x) => `<option ${x.name === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+    // no line and a line back to Start do the same thing: next turn starts over
+    const toStart = !cur || cur === startNode?.name;
+    return `<select data-out="${output}"><option value="" ${toStart ? 'selected' : ''}>${none}</option>${targets(from).map((x) => `<option ${x.name === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
   };
   if (k === 'trigger') {
     const b = tryBody();
@@ -297,7 +302,7 @@ function nodeHtml(n) {
     return `<input class="nm" type="text" value="${esc(n.name)}" data-name><div class="label" style="margin-top:12px">Move node · one turn</div>
       <div class="row"><select data-move style="flex:1">${Object.entries(MOVES).map(([x, m]) => `<option value="${x}" ${x === a ? 'selected' : ''}>${m.label}</option>`).join('')}</select></div>
       <div class="facts">${esc(info)}</div>
-      <div class="sec"><div class="label">After this move, the next turn starts at</div>${targetSelect(n.name, 0, 'Start (begin again)')}</div>
+      <div class="sec"><div class="label">After this move, the next turn starts at</div>${targetSelect(n.name, 0, 'Start')}<p class="muted small" style="margin:8px 0 0">Or drag from the dot on the right of the node onto another node, or onto Start.</p></div>
       <button class="ghost danger" data-del style="margin-top:14px">Delete move</button>`;
   }
   if (k === 'if') {
@@ -535,6 +540,7 @@ const TURN_MS = () => (is3d() ? 1900 : 1250);
 
 function enterFight(r, { fromLink = false } = {}) {
   replay = r; frame = 0; finished = false;
+  music?.stop(0.7); // the menu music gives way to the crowd and the bell
   document.body.classList.remove('is-build', 'finale'); document.body.classList.add('is-fight');
   if (r.id && !r.unsaved) history.replaceState(null, '', '/r/' + r.id);
   $('share').hidden = !r.id || !!r.unsaved;
@@ -546,9 +552,9 @@ function enterFight(r, { fromLink = false } = {}) {
   if (fightWf) fightGraph.setWorkflow(fightWf, { fit: true });
   $('scrub').max = r.turns.length; $('scrub').value = 0;
   renderLog();
-  ensureArena();
   setView(view);
-  requestAnimationFrame(() => { fightWf && fightGraph.fit(); showFrame(0, false); play(); });
+  // wait for the 3D arena (loaded on the first fight) so the ring walk always plays
+  Promise.resolve(view === '3d' ? ensureArena() : null).then(() => requestAnimationFrame(() => { setView(view); fightWf && fightGraph.fit(); showFrame(0, false); play(); }));
 }
 
 function exitFight({ result = false } = {}) {
@@ -556,6 +562,7 @@ function exitFight({ result = false } = {}) {
   document.body.classList.remove('is-fight', 'finale'); document.body.classList.add('is-build');
   history.replaceState(null, '', '/');
   if (arena) arena.setActive(false);
+  music?.play();
   if (result && replay) afterFight(replay);
   requestAnimationFrame(() => editor.fit());
 }
@@ -745,9 +752,17 @@ $('scrub').oninput = (e) => { pause(); showFrame(+e.target.value, false); };
 $('speed').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; $('speed').textContent = speed + 'x'; };
 $('view').onclick = () => { setView(view === '3d' ? '2d' : '3d'); showFrame(frame, false); };
 $('share').onclick = async () => { const url = location.origin + '/r/' + replay.id; try { await navigator.clipboard.writeText(url); $('share').textContent = 'Copied'; } catch { $('share').textContent = url; } setTimeout(() => ($('share').textContent = 'Share'), 2000); };
-const showSound = () => ($('sound').textContent = soundOn ? 'Sound on' : 'Sound off'); showSound();
-$('sound').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); if (arena) { arena.setSound(soundOn); arena.sfx.unlock(); } };
-for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => arena?.sfx.unlock());
+// sound: the arena's effects and crowd, and the menu music, behind one switch (in the header and the playback bar)
+let music = null;
+const showSound = () => { for (const id of ['sound', 'soundTop']) $(id).textContent = soundOn ? 'Sound on' : 'Sound off'; };
+showSound();
+const toggleSound = () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); if (arena) { arena.setSound(soundOn); arena.sfx.unlock(); } music?.setEnabled(soundOn); };
+$('sound').onclick = toggleSound; $('soundTop').onclick = toggleSound;
+// browsers only allow sound after a click or key press: the first one unlocks it and starts the menu music
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => {
+  unlockAudio(); arena?.sfx.unlock();
+  if (!music) { music = new MenuMusic(); music.setEnabled(soundOn); if (document.body.classList.contains('is-build')) music.play(); }
+});
 document.addEventListener('keydown', (e) => {
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
   if (document.body.classList.contains('is-fight')) {

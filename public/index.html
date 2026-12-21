@@ -28,6 +28,7 @@
     </div>
     <div class="title fight-only"><span id="fightTitle"></span></div>
     <div class="actions build-only">
+      <button class="ghost" id="soundTop" title="Music and sound on or off">Sound on</button>
       <button class="ghost src-canvas" id="exportBtn">Export to n8n</button>
       <button class="btn" id="readyBtn">Ready: fight ▸</button>
     </div>
@@ -46,7 +47,7 @@
       <button class="pal check" draggable="true" data-kind="if"><b>IF</b> · yes or no</button>
       <button class="pal check" draggable="true" data-kind="switch"><b>Switch</b> · one of several</button>
       <div class="muted small" id="lockedNote" style="margin:-6px 0 10px"></div>
-      <div class="pal-help">Click to add after the selected node, or drag onto the canvas. Drag from a node's dot to another node to connect them.</div>
+      <div class="pal-help">Click to add after the selected node, or drag onto the canvas.<br><br><b>To connect:</b> drag from the dot on a node's right edge onto another node, Start included. Click a line and press Delete to remove it.</div>
       <div class="grow"></div>
       <div class="pal-foot">
         <button class="link" id="exampleBtn">Load a bigger example plan</button>
