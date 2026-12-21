@@ -1,22 +1,31 @@
-"""The menu music for n8n Battle Bots: a seamless rock loop with a steampunk edge.
+"""The menu music for n8n Battle Bots: seamless rock loops with a steampunk edge.
 Same instruments and riffs as the trailer score (distorted double-tracked guitar, bass, drums),
 plus clockwork ticks, an anvil, a steam whistle and a hiss of steam.
 
-  python3 tools/music/menu_loop.py   ->   public/audio/menu-loop.mp3   (needs numpy, scipy, ffmpeg)
+  python3 tools/music/menu_loop.py          ->  both tracks   (needs numpy, scipy, ffmpeg)
+  python3 tools/music/menu_loop.py iron     ->  public/audio/menu-iron.mp3     "Iron Strut", 150 bpm, in E
+  python3 tools/music/menu_loop.py boiler   ->  public/audio/menu-boiler.mp3   "Boiler Room", 132 bpm, in A
 
-The loop is 16 bars at 150 bpm (25.6 s). We render it three times over so every tail and echo is in
-place, keep the middle copy plus a little either side, and music.js loops between LOOP_START and LOOP_END.
+Each loop is 16 bars. We render it three times over so every tail and echo is in place, keep the
+middle copy plus half a second either side, and music.js loops between those two points.
 """
+import sys
+SONGS = {'iron': 150, 'boiler': 132}
+if len(sys.argv) < 2:
+    import subprocess as sp
+    for name in SONGS: sp.run([sys.executable, __file__, name], check=True)
+    raise SystemExit
+SONG = sys.argv[1]
 import subprocess, os
 import numpy as np
 from scipy.signal import butter, sosfilt, fftconvolve
 from scipy.io import wavfile
 
 SR = 44100
-BPM = 150
+BPM = SONGS[SONG]
 B = 60 / BPM            # beat = 0.4 s
 BARS = 16
-LOOP = BARS * 4 * B     # 25.6 s
+LOOP = BARS * 4 * B     # 25.6 s at 150 bpm, 29.1 s at 132
 PAD = 0.5
 DUR = 3 * LOOP + 2.0
 N = int(SR * DUR)
@@ -187,8 +196,8 @@ def drone(semi, t, dur, gain=0.6):
     add(x * env * 0.18 * gain, t, 1.0, -0.2); add(x * env * 0.18 * gain, t + 0.01, 1.0, 0.2)
 
 def bar(n): return n * 4 * B
-def period(t0):
-    """One 16-bar pass, starting at t0. The noise restarts each pass, so every pass is identical."""
+def period_iron(t0):
+    """Iron Strut: one 16-bar pass, starting at t0. The noise restarts each pass, so every pass is identical."""
     global OFF, rng
     rng = np.random.default_rng(11)
     def drums(b0, bars, style):
@@ -220,7 +229,64 @@ def period(t0):
     drums(15, 1, 'half')
     for i, f in enumerate([200, 170, 140, 110]): add_verb(tom(f), t0 + bar(16) - 0.8 + i * 0.2, 0.8, -0.3 + i * 0.2)
 
-for k in range(3): period(k * LOOP)
+# ---------- Boiler Room ----------
+# a galloping riff in A (an eighth and two sixteenths), big open chords for the chorus, pistons and pressure
+RIFF_C = [(5,1,1),(5,.5,1),(5,.5,1),(5,1,1),(5,.5,1),(5,.5,1),(8,2,0),(7,2,0),
+          (5,1,1),(5,.5,1),(5,.5,1),(5,1,1),(5,.5,1),(5,.5,1),(10,1,0),(8,1,0),(7,1,0),(3,1,0)]
+RIFF_D = [(5,4,0),(8,4,0),(3,4,0),(10,2,0),(12,2,0)]
+def piston():
+    n = int(0.25 * SR); t = np.arange(n) / SR; x = np.zeros(n)
+    for ratio, amp, dec in ((1, 1, 22), (2.4, 0.5, 30), (4.1, 0.3, 40)):
+        x += np.sin(2 * np.pi * 196 * ratio * t) * amp * np.exp(-t * dec)
+    x += filt(rng.standard_normal(n), 'bandpass', [400, 2500]) * np.exp(-t * 45) * 0.8
+    return np.tanh(x * 1.5) * 0.2
+def gauge(t, dur, gain=1.0):
+    """a pressure gauge climbing: a rising whine with a wobble"""
+    n = int(dur * SR); tt = np.arange(n) / SR
+    f = 300 * 2 ** (2.5 * tt / dur) * (1 + 0.01 * np.sin(2 * np.pi * 7 * tt))
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) + 0.3 * np.sin(4 * np.pi * np.cumsum(f) / SR)
+    add(x * (tt / dur) ** 1.5 * 0.05 * gain, t, 1.0, 0.25)
+
+def period_boiler(t0):
+    """Boiler Room: one 16-bar pass, starting at t0. The noise restarts each pass, so every pass is identical."""
+    global OFF, rng
+    rng = np.random.default_rng(23)
+    P = piston()
+    def drums(b0, bars, style):
+        global OFF
+        keep = OFF; OFF = t0 + bar(b0); beat_drums(0, bars, style); OFF = keep
+    def riff(b0, r, gain=1.0):
+        global OFF
+        keep = OFF; OFF = t0 + bar(b0); play_riff(r, 0, gain); OFF = keep
+    # bars 0-3: the engine starts: pistons, kick and bass, a low whistle, the gallop creeping in muted
+    whistle_low = whistle(1.8)[::1]
+    add(whistle_low, t0, 0.8, -0.3); add(steam(1.2), t0 + 0.1, 0.9, 0.4)
+    for i in range(4 * 8):
+        tt = t0 + i * B / 2
+        add(P, tt, 1.0 if i % 2 == 0 else 0.6, -0.4 if i % 2 else 0.4)
+        if i % 2 == 0: add(K, tt, 0.9); add(bass_note(5, B * 0.9), tt, 0.7)
+        if i >= 16: guitar(5, tt, B / 2 * 0.9, True, 0.3 + 0.03 * (i - 16))
+    for i in range(4): add_verb(S, t0 + bar(3) + 2 * B + i * B / 2, 0.5 + i * 0.12)
+    # bars 4-7: the gallop
+    add(crash(2.5), t0 + bar(4), 0.7); drums(4, 4, 'drive'); riff(4, RIFF_C, 0.85); riff(6, RIFF_C, 0.85)
+    for b in (5, 7): add(ANVIL, t0 + bar(b) + 3.5 * B, 0.8, -0.35)
+    # bars 8-11: the chorus: big open chords, a drone underneath, pistons on the off-beats
+    add(crash(3), t0 + bar(8), 0.8); drums(8, 4, 'full'); riff(8, RIFF_D, 0.95); riff(10, RIFF_D, 0.95)
+    drone(5, t0 + bar(8), bar(4), 0.7)
+    for i in range(4 * 4): add(P, t0 + bar(8) + i * B + B / 2, 0.7, 0.5 if i % 2 else -0.5)
+    guitar(17, t0 + bar(8), bar(2) * 0.95, False, 0.35); guitar(15, t0 + bar(10), bar(2) * 0.95, False, 0.35)
+    # bars 12-13: pressure builds: half time, clockwork, the gauge climbing, steam
+    drums(12, 2, 'half')
+    for i in range(2 * 4 * 4): add(TICK, t0 + bar(12) + i * B / 4, 0.9 if i % 4 == 0 else 0.4, 0.5 if i % 2 else -0.5)
+    for i in range(2 * 8): guitar([5, 5, 8, 5, 3, 5, 6, 5][i % 8], t0 + bar(12) + i * B / 2, B / 2 * 0.9, True, 0.55)
+    gauge(t0 + bar(12), bar(2), 1.0); add(steam(1.4), t0 + bar(13) + 2 * B, 1.0, -0.4)
+    add(ANVIL, t0 + bar(12) + 3 * B, 1.0, 0.35); add(ANVIL, t0 + bar(13) + 3 * B, 1.0, -0.35)
+    # bars 14-15: the gallop once more, and a fill back to the top
+    add(crash(2.5), t0 + bar(14), 0.7); drums(14, 1, 'drive'); riff(14, RIFF_C, 0.9); drums(15, 1, 'half')
+    for i, f in enumerate([220, 185, 150, 120]): add_verb(tom(f), t0 + bar(16) - 0.8 + i * 0.2, 0.8, -0.3 + i * 0.2)
+
+PERIODS = {'iron': period_iron, 'boiler': period_boiler}
+for k in range(3): PERIODS[SONG](k * LOOP)
 L += fftconvolve(verbL, IR)[:N]; R += fftconvolve(verbR, IR)[:N]
 mix = np.stack([L, R], 1)
 mix = np.tanh(mix * 1.1)
@@ -228,8 +294,9 @@ a, b = int((LOOP - PAD) * SR), int((2 * LOOP + PAD) * SR)
 out = mix[a:b]
 out /= np.abs(mix[int(LOOP * SR):int(2 * LOOP * SR)]).max() / 0.89
 here = os.path.dirname(os.path.abspath(__file__))
-wav = os.path.join(here, 'menu-loop.wav'); mp3 = os.path.join(here, '..', '..', 'public', 'audio', 'menu-loop.mp3')
+wav = os.path.join(here, f'menu-{SONG}.wav'); mp3 = os.path.join(here, '..', '..', 'public', 'audio', f'menu-{SONG}.mp3')
+os.makedirs(os.path.dirname(mp3), exist_ok=True)
 wavfile.write(wav, SR, (np.clip(out, -1, 1) * 32767).astype(np.int16))
 subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-c:a', 'libmp3lame', '-b:a', '128k', mp3], check=True)
 os.remove(wav)
-print('menu-loop.mp3', round(len(out) / SR, 2), 's; loop', PAD, 'to', PAD + LOOP)
+print(f'menu-{SONG}.mp3', round(len(out) / SR, 2), 's; loop', PAD, 'to', round(PAD + LOOP, 4))
