@@ -94,14 +94,24 @@ test('energy: cost, recharge and regen, capped at max', () => {
   assert.equal(m.bots[0].energy, RULES.maxEnergy);
 });
 
-test('time limit decides by HP percentage, so tougher enemies are fair', () => {
+test('fights go on until someone falls: sudden death shocks both bots, harder each turn', () => {
+  const m = createMatch({ seed: 1 });
+  let e;
+  for (let k = 0; k < 200 && !m.over; k++) e = resolveTurn(m, ['idle', 'idle'], rng());
+  assert.equal(e.endReason, 'knockout');
+  assert.notEqual(e.winner, 'draw');
+  assert.ok(m.turn > RULES.suddenDeath.after && m.turn < RULES.suddenDeath.after + 15);
+  assert.ok(e.bots.some((b) => b.shockTaken > 0));
+});
+
+test('sudden death never drops both at once: the healthier bot hangs on', () => {
   const m = createMatch({ seed: 1, stats: [{}, { maxHp: 200 }] });
-  m.bots[0].hp = 60; // 60%
-  m.bots[1].hp = 110; // 55%
-  m.turn = RULES.maxTurns - 1;
+  m.bots[0].hp = 3; m.bots[1].hp = 4; // 3% vs 2%
+  m.turn = RULES.suddenDeath.after + 1;
   const e = resolveTurn(m, ['idle', 'idle'], rng());
-  assert.equal(e.endReason, 'time');
+  assert.equal(e.endReason, 'knockout');
   assert.equal(e.winner, 0);
+  assert.equal(e.bots[0].after.hp, 1);
 });
 
 test('views are mirrored: each bot sees itself as "you"', () => {

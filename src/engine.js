@@ -18,7 +18,9 @@ export const RULES = Object.freeze({
   maxEnergy: 100,
   startEnergy: 50,
   regenPerTurn: 5,
-  maxTurns: 40,
+  maxTurns: 200, // a safety net only: sudden death ends every fight long before this
+  // fights go on until someone falls: from turn 30 the ring is live and shocks both bots, harder each turn
+  suddenDeath: { after: 30, step: 3 },
   historyLength: 10,
   burn: { turns: 2, damage: 6 },
   actions: {
@@ -99,6 +101,7 @@ export function rulesView() {
     weapons: Object.fromEntries(WEAPONS.map((k) => [k, { type: a[k].weapon, minRange: a[k].minRange, range: a[k].range, damage: a[k].damage }])),
     shields: Object.fromEntries(SHIELDS.map((k) => [k, a[k].shield])),
     burn: RULES.burn,
+    suddenDeath: RULES.suddenDeath,
   };
 }
 
@@ -206,6 +209,20 @@ export function resolveTurn(match, rawActions, rng) {
       }
     }
   });
+  // sudden death: the ring shocks both bots, a little harder every turn. Shields don't help.
+  // If it would drop both at once, the one with more HP left (as a share of its max) hangs on with 1.
+  const shockTaken = [0, 0];
+  const over = match.turn + 1 - RULES.suddenDeath.after;
+  if (over > 0) {
+    const dmg = over * RULES.suddenDeath.step;
+    const pre = bots.map((b) => b.hp);
+    bots.forEach((b, i) => { shockTaken[i] = Math.min(b.hp, dmg); b.hp -= shockTaken[i]; });
+    if (bots[0].hp <= 0 && bots[1].hp <= 0 && pre[0] > 0 && pre[1] > 0) {
+      const pct = pre.map((h, i) => h / bots[i].maxHp);
+      const keep = pct[0] === pct[1] ? (rng() < 0.5 ? 0 : 1) : pct[0] > pct[1] ? 0 : 1;
+      bots[keep].hp = 1; shockTaken[keep] = pre[keep] - 1;
+    }
+  }
   results.forEach((r, i) => {
     if (r.hit && r.ignites) bots[1 - i].burn = RULES.burn.turns;
     if (r.hit && r.freezes) bots[1 - i].frozen = 1;
@@ -251,6 +268,7 @@ export function resolveTurn(match, rawActions, rng) {
       shieldHit: results[1 - i].shield ?? null, // which of this bot's shields met the other's attack
       burnTaken: burnTaken[i],
       burnOut: burnOut[i],
+      shockTaken: shockTaken[i],
       before: before[i],
       after: { hp: b.hp, energy: b.energy, position: b.position, burn: b.burn, frozen: b.frozen },
     })),
