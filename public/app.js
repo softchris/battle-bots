@@ -3,6 +3,8 @@
 
 import { evaluate, kindOf, FIELDS, OPERATORS, ACTIONS, fieldOf, fieldExpr, condition, connect, targetOf, renameNode, moveOf, setMove, examplePlan, startPlan, exportForN8n, insertCheck, applyStep, hasStep, switchRule, uid } from './bot-engine.js';
 import { PlanEditor, MOVES, GROUP_COLOR, conditionText, graphToWorkflow } from './editor.js';
+import { unlockAudio } from './sfx.js';
+import { MenuMusic } from './music.js';
 
 // ---------- small helpers ----------
 const $ = (id) => document.getElementById(id);
@@ -538,6 +540,7 @@ const TURN_MS = () => (is3d() ? 1900 : 1250);
 
 function enterFight(r, { fromLink = false } = {}) {
   replay = r; frame = 0; finished = false;
+  music?.stop(0.7); // the menu music gives way to the crowd and the bell
   document.body.classList.remove('is-build', 'finale'); document.body.classList.add('is-fight');
   if (r.id && !r.unsaved) history.replaceState(null, '', '/r/' + r.id);
   $('share').hidden = !r.id || !!r.unsaved;
@@ -559,6 +562,7 @@ function exitFight({ result = false } = {}) {
   document.body.classList.remove('is-fight', 'finale'); document.body.classList.add('is-build');
   history.replaceState(null, '', '/');
   if (arena) arena.setActive(false);
+  music?.play();
   if (result && replay) afterFight(replay);
   requestAnimationFrame(() => editor.fit());
 }
@@ -748,9 +752,17 @@ $('scrub').oninput = (e) => { pause(); showFrame(+e.target.value, false); };
 $('speed').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; $('speed').textContent = speed + 'x'; };
 $('view').onclick = () => { setView(view === '3d' ? '2d' : '3d'); showFrame(frame, false); };
 $('share').onclick = async () => { const url = location.origin + '/r/' + replay.id; try { await navigator.clipboard.writeText(url); $('share').textContent = 'Copied'; } catch { $('share').textContent = url; } setTimeout(() => ($('share').textContent = 'Share'), 2000); };
-const showSound = () => ($('sound').textContent = soundOn ? 'Sound on' : 'Sound off'); showSound();
-$('sound').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); if (arena) { arena.setSound(soundOn); arena.sfx.unlock(); } };
-for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => arena?.sfx.unlock());
+// sound: the arena's effects and crowd, and the menu music, behind one switch (in the header and the playback bar)
+let music = null;
+const showSound = () => { for (const id of ['sound', 'soundTop']) $(id).textContent = soundOn ? 'Sound on' : 'Sound off'; };
+showSound();
+const toggleSound = () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); if (arena) { arena.setSound(soundOn); arena.sfx.unlock(); } music?.setEnabled(soundOn); };
+$('sound').onclick = toggleSound; $('soundTop').onclick = toggleSound;
+// browsers only allow sound after a click or key press: the first one unlocks it and starts the menu music
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => {
+  unlockAudio(); arena?.sfx.unlock();
+  if (!music) { music = new MenuMusic(); music.setEnabled(soundOn); if (document.body.classList.contains('is-build')) music.play(); }
+});
 document.addEventListener('keydown', (e) => {
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
   if (document.body.classList.contains('is-fight')) {

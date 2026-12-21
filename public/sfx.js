@@ -6,6 +6,16 @@
 //   sfx.play('clang', { pan: -0.4 })   // one-shot sounds, see the methods below
 //   sfx.crowd(level)                    // the crowd bed, 0 (murmur) to 1 (on its feet); call every frame
 
+// One audio context for the whole game: browsers only let it play after a click or key press, so the page
+// unlocks it on the first one (unlockAudio), and everything made later (the 3D arena, the menu music) shares it.
+let shared = null;
+export function audioContext() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!shared && AC) shared = new AC();
+  return shared;
+}
+export function unlockAudio() { const c = audioContext(); if (c && c.state !== 'running') c.resume().catch(() => {}); return c; }
+
 export class Sfx {
   // pass an OfflineAudioContext to render sound to a buffer instead of the speakers (set .when before each call)
   constructor(ctx) {
@@ -15,7 +25,7 @@ export class Sfx {
     this.enabled = true;
     this.muffle = 0;
     if (!this.ok) return;
-    const c = (this.ctx = ctx || new AC());
+    const c = (this.ctx = ctx || audioContext());
     this.master = c.createGain(); this.master.gain.value = 1.3;
     // slow motion muffles everything through this filter
     this.tone = c.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.frequency.value = 18000;
@@ -249,7 +259,8 @@ export class Sfx {
     for (const v of this.crowdBed) { const l = c.createOscillator(), d = c.createGain(); l.frequency.value = 0.15 + Math.random() * 0.2; d.gain.value = 0.006; l.connect(d).connect(v.g.gain); l.start(); }
   }
   crowd(level) {
-    if (!this.live || !this.crowdBed) return;
+    if (!this.live) return;
+    if (!this.crowdBed) this.startCrowd(); // the room is there from the first frame of a fight, no extra click needed
     const t = this.now();
     for (const v of this.crowdBed) v.g.gain.setTargetAtTime(0.025 + level * 0.06, t, 0.25);
     for (const v of this.crowdCheer) { v.g.gain.setTargetAtTime(Math.max(0, level - 0.25) * 0.11, t, 0.2); v.bp.frequency.setTargetAtTime(1100 + level * 900, t, 0.3); }

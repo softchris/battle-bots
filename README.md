@@ -4,9 +4,9 @@ Build workflows. Fight robots. Win glory.
 
 **Project page:** https://softchris.github.io/battle-bots/
 
-[![Watch the 59 s demo of n8n Battle Bots](docs/images/battle-bots-demo-v4-poster-play.jpg)](https://softchris.github.io/battle-bots/#demo)
+[![Watch the 40 s trailer of n8n Battle Bots](docs/images/battle-bots-trailer-poster-play.jpg)](https://softchris.github.io/battle-bots/#demo)
 
-**▶ Watch the demo (59 s, with sound):** [on the project page](https://softchris.github.io/battle-bots/#demo) or [open the MP4](docs/video/battle-bots-demo-v4.mp4).
+**▶ Watch the trailer (40 s, with sound):** [on the project page](https://softchris.github.io/battle-bots/#demo) or [open the MP4](docs/video/battle-bots-trailer.mp4).
 
 Your n8n workflow **is** your bot. Every turn, the arena sends your workflow the game state, and your workflow replies with one action. Your robot then acts it out in a 3D boxing ring: it swings an axe, sprays fire, freezes its opponent or fires rockets, in front of a crowd that cheers it on. Fight your way through six enemy bots. Each one teaches a different piece of workflow logic. While the replay runs, the nodes that made each decision light up.
 
@@ -17,7 +17,8 @@ Your n8n workflow **is** your bot. Every turn, the arena sends your workflow the
 1. **Build your bot.** The game opens on your bot: a small n8n-style workflow on a canvas, one IF and two moves to start. **Moves** (Advance, Axe, Flame, Frost, Laser, Rocket, shields, Recharge) each take one turn. **IF and Switch checks** look at the game (distance, your energy, whether they're frozen…) and pick the path without using a turn. Arrows decide what happens next turn; an arrow back up the plan repeats that part. Drag, connect and edit nodes, and use **Try a turn** to see which move your bot picks.
 2. **Read the scouting report.** The panel on the right says how the next opponent fights and what it uses, and gives one change to make to your plan, which you can apply with one click or make yourself. The game gets harder a step at a time: you start with Advance, Laser and one IF, each opponent unlocks a few more moves and fields, and each lesson is one change (add a check, or change one), so your plan grows one idea per fight. **Unlock all (booth mode)** in the opponent menu opens everything.
 3. **Ready: fight.** Your plan runs on the left, lighting up the nodes each turn takes, while the robots fight on the right. On the final blow the plan slides away and the knockout gets the whole screen.
-4. **Back on your bot, with a debrief.** Win or lose, you land back on the canvas. The debrief points at the node to change ("Axe missed 6 times at distance 2 to 3: change the number in Close?"), and the next opponent is already picked (a menu at the top lets you choose another). Every change re-runs the same fight with the same seed, so you see straight away whether it helped: *Before: lost on turn 14 → Now: won on turn 12*.
+4. **Sound.** Music plays while you build. At the fight it gives way to the crowd, the bell (ding-ding-ding) and every robot sound: footsteps, weapons, shields, hits and groans. When someone goes down, the crowd roars and the winner plays to it, arms up. One switch, in the header or the playback bar, turns it all off. Everything is synthesised in the browser; there are no audio files.
+5. **Back on your bot, with a debrief.** Win or lose, you land back on the canvas. The debrief points at the node to change ("Axe missed 6 times at distance 2 to 3: change the number in Close?"), and the next opponent is already picked (a menu at the top lets you choose another). Every change re-runs the same fight with the same seed, so you see straight away whether it helped: *Before: lost on turn 14 → Now: won on turn 12*.
 
 Your bot is stored as real n8n workflow JSON. **Export to n8n** turns it into a workflow (Arena Trigger → a Code node that runs your plan → Respond to Webhook) that you can paste into n8n, publish, and keep building on, for example with an AI Agent. Bots that already live in n8n still work: choose **runs in n8n** next to the bot's name and paste the production webhook URL.
 

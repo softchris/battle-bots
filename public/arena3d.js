@@ -813,6 +813,8 @@ export class Arena3D {
 
   // ---- one turn ----------------------------------------------------------------------------
   playTurn(ev, speed = 1) {
+    // the first turn can cut the ring walk short (a slow machine, a skip): the fight still starts on the bell
+    if (this.intro && this.intro.t < INTRO - 0.6) this.sfx.play('bell');
     this.setState(ev.bots.map((b) => ({ ...b.before, hp: b.before.hp })));
     this.turnT = 0; this.turnSpeed = speed; this.playing = true; this.fightOn = true;
     const scarsNow = this.robots.map((R) => ({ soot: R.scars.soot, blast: R.scars.blast, parts: R.scars.parts ?? 0, cuts: R.scars.cuts ?? 0 }));
@@ -1120,7 +1122,7 @@ export class Arena3D {
 
   // ---- per frame ---------------------------------------------------------------------------
   frame(fixedDt, skipRender) {
-    const realDt = fixedDt ?? Math.min(0.05, this.clock.getDelta());
+    const realDt = fixedDt ?? Math.min(0.1, this.clock.getDelta()); // keeps time down to 10 fps, so slow laptops still hear every turn
     this.realT += realDt;
     // slow motion on the knockout: a hard drop at the hit, slow through the flight, back to speed after the landing
     if (this.slowmo) {
