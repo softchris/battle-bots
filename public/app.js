@@ -634,7 +634,13 @@ function showFrame(k, animate) {
   }
   highlightPlan(ev, k);
   highlightLog(k);
-  if (last && animate && !finished) { finished = true; setTimeout(() => { if (document.body.classList.contains('is-fight')) exitFight({ result: true }); }, (is3d() ? (ko ? 6800 : 2600) : 2200) / speed); }
+  if (last && animate && !finished) {
+    finished = true;
+    const done = () => { if (document.body.classList.contains('is-fight')) exitFight({ result: true }); };
+    // a 3D knockout plays FINISH HIM and its own ending: wait for the arena to say it's over (at most 20 s)
+    if (is3d() && ko) { const t0 = performance.now(); const wait = () => { if (!document.body.classList.contains('is-fight')) return; if (arena.finaleDone() || performance.now() - t0 > 20000) setTimeout(done, 600); else setTimeout(wait, 200); }; setTimeout(wait, 1500); }
+    else setTimeout(done, (is3d() ? 2600 : 2200) / speed);
+  }
 }
 function highlightPlan(ev, k) {
   const b = ev?.bots[0];
@@ -681,7 +687,7 @@ function ensureArena() {
   if (arena || arenaLoading) return arenaLoading;
   arenaLoading = import('./arena3d.js').then((m) => {
     $('stage3d').innerHTML = '';
-    arenaMod = m; arena = new m.Arena3D($('stage3d')); arena.setSound(soundOn);
+    arenaMod = m; arena = new m.Arena3D($('stage3d')); arena.setSound(soundOn); arena.koOverride = store.get('koTest', '');
     arena.setActive(document.body.classList.contains('is-fight') && view === '3d');
     if (replay) { arena.setState(replay.start); arena.setState(stateAt(frame), scarsAt(frame)); }
     return arena;
@@ -759,6 +765,9 @@ $('share').onclick = async () => { const url = location.origin + '/r/' + replay.
 let music = null;
 const showSound = () => { for (const id of ['sound', 'soundTop']) $(id).textContent = soundOn ? 'Sound on' : 'Sound off'; };
 showSound();
+// testing: pick which knockout plays, whatever weapon lands it
+$('koTest').value = store.get('koTest', '');
+$('koTest').onchange = () => { store.set('koTest', $('koTest').value); if (arena) arena.koOverride = $('koTest').value; };
 const toggleSound = () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); if (arena) { arena.setSound(soundOn); arena.sfx.unlock(); } music?.setEnabled(soundOn); };
 $('sound').onclick = toggleSound; $('soundTop').onclick = toggleSound;
 // browsers only allow sound after a click or key press: the first one unlocks it and starts the menu music

@@ -186,6 +186,25 @@ export class Sfx {
     this.crackle(t + 0.1, 0.8, pan, 0.12, 1500);
   }
 
+  // FINISH HIM: a big drum hit under a low gong
+  finish({ pan = 0 } = {}) {
+    const c = this.ctx, t = this.now();
+    this.thump(t, 90, 32, 0.9, 1.0, pan);
+    for (const [f, a, d] of [[98, 1, 2.2], [147, 0.6, 1.8], [196, 0.45, 1.4], [262, 0.3, 1.0], [311, 0.2, 0.8]]) {
+      const g = c.createGain(); g.connect(this.out(pan, 0.16 * a)); this.osc('sine', f, t, d, g); this.env(g, t, 0.004, 1, d);
+    }
+    const g = c.createGain(), lp = this.filt('lowpass', 1200); g.connect(this.out(pan, 0.3)); lp.connect(g); this.noise(t, 0.3, lp); this.env(g, t, 0.002, 1, 0.3);
+  }
+
+  // a firework shell: a sharp crack, a low boom far away, then a long crackle
+  firework({ pan = 0 } = {}) {
+    const c = this.ctx, t = this.now();
+    const g = c.createGain(), hp = this.filt('highpass', 900); g.connect(this.out(pan, 0.5)); hp.connect(g);
+    this.noise(t, 0.08, hp); this.env(g, t, 0.001, 1, 0.08);
+    this.thump(t + 0.02, 70, 30, 0.7, 0.5, pan);
+    this.crackle(t + 0.25, 1.4, pan, 0.22, 4500);
+  }
+
   // ---- shields, energy -------------------------------------------------------------------------
   shield({ pan = 0, kind = 'energy' } = {}) {
     const c = this.ctx, t = this.now();
