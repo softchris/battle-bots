@@ -98,11 +98,13 @@ export function evaluate(wf, body, from = null) {
   if (!start) return { action: null, path: [], next: null, error: 'Your bot has no Arena Trigger.' };
   const path = [];
   let node = (from && nodes.get(from)) || start, restarts = node === start ? 1 : 0;
+  let via = null; // the last check the turn went through, and which way, to explain a turn with no move
   try {
     for (let step = 0; step < 60; step++) {
-      if (!node || kindOf(node) === 'respond') {
-        // the end of a path: go round again from the start, once per turn
-        if (node) path.push(node.name);
+      if (!node || kindOf(node) === 'respond' || (kindOf(node) === 'trigger' && path.length)) {
+        // the end of a path (nothing, Respond, or a line back to Start): go round again from the start, once per turn
+        if (node && kindOf(node) === 'respond') path.push(node.name);
+        if (via && node && kindOf(node) === 'trigger') via.toStart = true;
         if (++restarts > 1 || !path.length) break;
         node = start;
         continue;
@@ -122,12 +124,14 @@ export function evaluate(wf, body, from = null) {
       }
       const out = route(node, body);
       if (out == null) { node = null; continue; }
+      if (k === 'if' || k === 'switch') via = { name: node.name, label: k === 'if' ? (out === 0 ? 'true' : 'false') : outputsOf(node)[out] ?? `output ${out + 1}` };
       node = nodes.get(next(wf, node.name, out));
     }
   } catch (err) {
     return { action: null, path, next: null, error: err.message };
   }
-  return { action: null, path, next: null, error: 'The turn went round your bot without reaching a move.' };
+  const why = via ? `"${via.name}" → ${via.label} ${via.toStart ? 'goes back to Start' : 'has no line'} without reaching a move.` : 'The turn went round your bot without reaching a move.';
+  return { action: null, path, next: null, error: why, stuckAt: via?.name ?? null };
 }
 
 // Is this bot a plan (a move leads to another move or check), or does every turn start from the top?

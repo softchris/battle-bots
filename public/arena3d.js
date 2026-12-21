@@ -40,7 +40,7 @@ const LABELS = {
   axe: 'AXE', flame: 'FLAMETHROWER', frost: 'FROST CANNON', laser: 'LASER', rocket: 'ROCKET',
   'energy-shield': 'ENERGY SHIELD', 'heat-shield': 'HEAT SHIELD', 'kinetic-shield': 'KINETIC SHIELD',
 };
-const NOTES = { 'not-enough-energy': 'NO ENERGY', 'invalid-action': 'INVALID', 'no-response': 'NO REPLY' };
+const NOTES = { 'not-enough-energy': 'NO ENERGY', 'invalid-action': 'INVALID', 'no-response': 'NO REPLY', 'no-move': 'NO MOVE' };
 
 // ---------------------------------------------------------------------------------------------
 // Particles: one additive system for fire, ice, sparks and energy, one normal-blended for smoke.
@@ -455,6 +455,8 @@ export class Arena3D {
     this.confetti = this.buildConfetti();
     this.robots = [new Robot(scene, COLORS.you, 1), new Robot(scene, COLORS.enemy, -1)];
     this.transients = []; // meshes that live for a moment: beams, rockets, flashes, rings
+    this.lightPool = Array.from({ length: 6 }, () => { const L = new THREE.PointLight(0xffffff, 0, 9, 2); scene.add(L); return L; });
+    this.followSpot = new THREE.SpotLight(0xfff1dc, 0, 30, 0.32, 0.6, 1.2); scene.add(this.followSpot, this.followSpot.target);
     this.events = []; // timed callbacks for the turn being played
     this.shake = 0; this.cheer = 0; this.hype = 0; this.focus = 0; this.attacking = false;
     this.timeScale = 1; this.slowmo = null; this.cine = null; this.debris = []; this.realT = 0; this.winner = null;
@@ -705,7 +707,7 @@ export class Arena3D {
   setState(st, scars) {
     this.state = st;
     this.events = []; this.playing = false;
-    for (const tr of this.transients) { if (tr.mesh) this.scene.remove(tr.mesh); if (tr.html) tr.html.remove(); } this.transients = [];
+    for (const tr of this.transients) { if (tr.pooled) tr.mesh.intensity = 0; else if (tr.mesh) this.scene.remove(tr.mesh); if (tr.html) tr.html.remove(); } this.transients = [];
     if (scars) {
       for (const d of this.debris) this.scene.remove(d.mesh);
       this.debris = []; this.winner = null; this.fightOn = false; this.confetti.life.fill(0);
@@ -901,7 +903,6 @@ export class Arena3D {
     this.startFall(R, dir, false, cause === 'none' || cause === 'burn' ? 0.45 : cause === 'rocket' ? 1.15 : 1, cause === 'axe' && A.axeStyle === 'uppercut');
     this.slowmo = { t0: this.realT, R };
     this.snd('groan', { voice: this.voice(R), ko: true, gap: 0 }, R.x); this.sfx.play('roar', { big: 1 });
-    if (!this.followSpot) { this.followSpot = new THREE.SpotLight(0xfff1dc, 0, 30, 0.32, 0.6, 1.2); this.scene.add(this.followSpot, this.followSpot.target); }
     this.cine = { R, A, t0: this.realT };
     this.shake = Math.max(this.shake, 0.6);
     this.cheer = 1;
@@ -983,7 +984,14 @@ export class Arena3D {
   // ---- effects -----------------------------------------------------------------------------
   burst(pos, ramp, n, speed = 4, o = {}) { this.fx.emit(n, { pos, ramp, speed: [speed * 0.3, speed], spread: 1, life: [0.25, 0.7], size: ramp === 'spark' ? [0.04, 0.09] : [0.1, 0.22], drag: 2.5, ...o }); }
   puff(pos, ramp, n) { this.smoke.emit(n, { pos, ramp, speed: [0.4, 1.4], spread: 1, dir: new THREE.Vector3(0, 1, 0), life: [0.8, 1.6], size: [0.5, 0.9], grow: 3, drag: 1.2, gravity: 0.6, posJitter: 0.3 }); }
-  light(pos, color, intensity, life) { const L = new THREE.PointLight(color, intensity * 0.6, 9, 2); L.position.copy(pos); this.scene.add(L); this.transients.push({ mesh: L, t0: this.now, life: life / this.turnSpeed, light: intensity }); }
+  // flash lights come from a fixed pool: adding or removing a light makes three.js rebuild every lit shader, which stalls a frame
+  light(pos, color, intensity, life) {
+    const busy = new Set(this.transients.filter((t) => t.pooled).map((t) => t.mesh));
+    let L = this.lightPool.find((l) => !busy.has(l));
+    if (!L) { const t = this.transients.find((t) => t.pooled); L = t.mesh; this.transients.splice(this.transients.indexOf(t), 1); }
+    L.color.set(color); L.intensity = intensity * 0.6; L.position.copy(pos);
+    this.transients.push({ mesh: L, t0: this.now, life: life / this.turnSpeed, light: intensity, pooled: true });
+  }
 
   hurt(R, k) {
     R.hurtT = this.now; R.hurtK = k; if (!k || k < 0.6) R.hitStyle = null;
@@ -1438,7 +1446,8 @@ export class Arena3D {
       const u = (now - tr.t0) / tr.life;
       if (u < 0) { if (tr.mesh) tr.mesh.visible = false; keep.push(tr); continue; }
       if (u >= 1) {
-        if (tr.mesh) { this.scene.remove(tr.mesh); tr.mesh.geometry?.dispose?.(); }
+        if (tr.pooled) tr.mesh.intensity = 0;
+        else if (tr.mesh) { this.scene.remove(tr.mesh); tr.mesh.traverse?.((o) => { o.geometry?.dispose?.(); if (o.material && !o.material.envMap) [].concat(o.material).forEach((m) => m.dispose()); }); }
         if (tr.html) tr.html.remove();
         if (tr.rocket) this.explode(tr.rocket.to, false);
         continue;
