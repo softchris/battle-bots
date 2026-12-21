@@ -34,6 +34,19 @@ const COLORS = {
   you: { body: 0x2a2730, accent: 0xfd8925, glow: 0xffb552 },
   enemy: { body: 0x2b2838, accent: 0xa06ff6, glow: 0xeb4b72 },
 };
+// every opponent has its own build on the same skeleton, so all the moves still fit: a head, a chest,
+// shoulders, something on top (it flies off first when damaged), something on the back, and a size
+const LOOKS = {
+  you: { ...COLORS.you },
+  enemy: { ...COLORS.enemy },
+  dummy: { body: 0xc9a227, accent: 0x2a2730, glow: 0xff5a3c, head: 'bucket', chest: 'barrel', shoulders: 'round', top: 'none', back: 'pack', scale: 0.96, rough: 0.7, metalness: 0.25 },
+  plinker: { body: 0x1f5f66, accent: 0x4fd1c5, glow: 0xb6fff4, head: 'cyclops', chest: 'slim', shoulders: 'pads', top: 'dish', back: 'pack', scale: 1.0 },
+  turtle: { body: 0x35652e, accent: 0x4f9a35, glow: 0xa8e070, head: 'dome', chest: 'wide', shoulders: 'big', top: 'none', back: 'shell', scale: 1.0 },
+  berserker: { body: 0x7c2419, accent: 0xff3b2f, glow: 0xffc04a, head: 'horned', chest: 'hulk', shoulders: 'spikes', top: 'horns', back: 'pack', scale: 1.12 },
+  accountant: { body: 0x2c3654, accent: 0xc9a24b, glow: 0xfff0b0, head: 'monocle', chest: 'vest', shoulders: 'epaulettes', top: 'tophat', back: 'stacks', scale: 1.02 },
+  mimic: { body: 0x9a9eab, accent: 0x7d55c7, glow: 0xff4fd8, head: 'smooth', chest: 'box', shoulders: 'pads', top: 'none', back: 'pack', scale: 1.0, rough: 0.2, metalness: 1 },
+};
+export const lookFor = (id) => LOOKS[id] ?? LOOKS.enemy;
 const WEAPON_OF = { axe: 'axe', flame: 'flame', frost: 'frost', laser: 'laser', rocket: 'rocket' };
 const LABELS = {
   advance: 'ADVANCE', retreat: 'RETREAT', recharge: 'RECHARGE', idle: '\u2026',
@@ -229,11 +242,12 @@ function scarify(mat, U) {
 class Robot {
   constructor(scene, palette, facing) {
     this.facing = facing; // +1 faces +x, -1 faces -x
-    this.palette = palette;
+    this.palette = palette; this.look = palette;
+    const L = { head: 'box', chest: 'box', shoulders: 'pads', top: 'antenna', back: 'pack', scale: 1, ...palette };
     const root = (this.root = new THREE.Group());
     const body = (this.body = new THREE.Group()); // everything above the feet, for leaning and recoil
     root.add(body);
-    const plate = metal(palette.body, 0.38, 0.8), dark = metal(0x141218, 0.55, 0.6), accentM = metal(palette.accent, 0.3, 0.5);
+    const plate = metal(palette.body, L.rough ?? 0.38, L.metalness ?? 0.8), dark = metal(0x141218, 0.55, 0.6), accentM = metal(palette.accent, 0.3, 0.5);
     this.flashMats = [plate];
     this.scarU = { uSoot: { value: 0 }, uBlast: { value: 0 }, uHeat: { value: 0 } };
     for (const m of [plate, dark, accentM]) scarify(m, this.scarU);
@@ -255,30 +269,113 @@ class Robot {
 
     // torso
     const torso = (this.torso = new THREE.Group()); torso.position.y = 1.3; body.add(torso);
-    const chest = box(1.0, 0.86, 0.62, plate, 0.12); chest.position.y = 0.42; torso.add(chest);
-    const stripe = box(1.02, 0.07, 0.64, accentGlow, 0.03); stripe.position.y = 0.12; torso.add(stripe);
+    const CH = { box: [1.0, 0.86, 0.62, 0.62], barrel: [0.96, 0.86, 0.96, 0.64], slim: [0.82, 0.92, 0.52, 0.54], wide: [1.26, 0.8, 0.76, 0.76], hulk: [1.16, 0.96, 0.72, 0.7], vest: [1.0, 0.88, 0.62, 0.62] }[L.chest] ?? [1.0, 0.86, 0.62, 0.62];
+    const [cw, chh, cd, sx] = CH, front = cd / 2;
+    if (L.chest === 'barrel') {
+      const barrel = cyl(0.48, 0.46, 0.86, plate, 28); barrel.position.y = 0.42; torso.add(barrel);
+      for (const [r, m] of [[0.3, accentM], [0.2, glow(palette.glow, 1.2)]]) { const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.03, 8, 40), m); t.position.set(0, 0.46, 0.47); torso.add(t); }
+      for (const y of [0.08, 0.78]) { const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.485, 0.025, 8, 40), dark); hoop.rotation.x = Math.PI / 2; hoop.position.y = y; torso.add(hoop); }
+    } else {
+      const chest = box(cw, chh, cd, plate, 0.12); chest.position.y = 0.42; torso.add(chest);
+      if (L.chest === 'hulk') for (const sd of [-1, 1]) { const pec = box(cw * 0.44, 0.34, 0.12, accentM, 0.05); pec.position.set(sd * cw * 0.23, 0.6, front + 0.02); torso.add(pec); }
+      if (L.chest === 'wide') { const plateF = box(cw * 0.8, 0.5, 0.08, accentM, 0.04); plateF.position.set(0, 0.42, front + 0.01); torso.add(plateF); }
+      if (L.chest === 'vest') {
+        const vest = box(0.62, 0.8, 0.06, metal(0x5a4632, 0.6, 0.3), 0.03); vest.position.set(0, 0.42, front + 0.005); torso.add(vest);
+        const tie = box(0.1, 0.5, 0.04, glow(palette.accent, 0.6), 0.02); tie.position.set(0, 0.5, front + 0.04); torso.add(tie);
+        for (const y of [0.2, 0.32]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), accentM); b.position.set(0.18, y, front + 0.04); torso.add(b); }
+        const chain = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.012, 6, 20, Math.PI), accentM); chain.rotation.z = Math.PI; chain.position.set(0.12, 0.36, front + 0.04); torso.add(chain);
+      }
+    }
+    if (L.chest !== 'barrel') {
+      const stripe = box(cw + 0.02, 0.07, cd + 0.02, accentGlow, 0.03); stripe.position.y = 0.12; torso.add(stripe);
+    }
     const core = new THREE.Mesh(new THREE.CircleGeometry(0.13, 32), (this.coreMat = glow(palette.glow, 3)));
-    core.position.set(0, 0.46, 0.315); torso.add(core);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 10, 32), accentM); ring.position.copy(core.position); torso.add(ring);
-    const pack = (this.pack = box(0.7, 0.6, 0.22, dark, 0.06)); pack.position.set(0, 0.48, -0.4); torso.add(pack);
+    core.position.set(0, 0.46, (L.chest === 'barrel' ? 0.48 : front) + 0.005); if (L.chest === 'vest') core.position.set(-0.24, 0.6, front + 0.01), core.scale.setScalar(0.6);
+    torso.add(core);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 10, 32), accentM); ring.position.copy(core.position); ring.scale.copy(core.scale); if (L.chest !== 'barrel') torso.add(ring);
+    // on the back: a backpack, a shell or a pair of smokestacks (it can come off when damaged)
+    const pack = (this.pack = new THREE.Group()); torso.add(pack);
+    if (L.back === 'shell') {
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.62, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), accentM); shell.rotation.x = -Math.PI / 2; shell.scale.set(1, 0.55, 1); shell.position.set(0, 0.45, -front + 0.02); pack.add(shell);
+      for (const [x, y] of [[0, 0.45], [-0.3, 0.25], [0.3, 0.25], [-0.3, 0.65], [0.3, 0.65]]) { const hex = cyl(0.12, 0.12, 0.04, dark, 6); hex.rotation.x = Math.PI / 2; hex.position.set(x, y, -front - 0.28 + Math.abs(x) * 0.15); pack.add(hex); }
+    } else if (L.back === 'stacks') {
+      const brass = metal(0xb08d3c, 0.35, 0.9);
+      for (const sd of [-1, 1]) { const st = cyl(0.09, 0.11, 0.9, brass, 16); st.position.set(sd * 0.22, 0.75, -front - 0.12); pack.add(st); const lip = cyl(0.13, 0.1, 0.08, brass, 16); lip.position.set(sd * 0.22, 1.22, -front - 0.12); pack.add(lip); }
+      const boiler = box(0.62, 0.4, 0.2, dark, 0.06); boiler.position.set(0, 0.4, -front - 0.1); pack.add(boiler);
+    } else { const bp = box(0.7, 0.6, 0.22, dark, 0.06); bp.position.set(0, 0.48, -front - 0.09); pack.add(bp); }
     // flamethrower fuel tanks on the back, shown with the flamethrower
     this.tanks = new THREE.Group();
-    for (const s of [-1, 1]) { const t = cyl(0.11, 0.11, 0.62, metal(0x8a1d12, 0.35, 0.6)); t.position.set(s * 0.16, 0.48, -0.6); this.tanks.add(t); }
+    for (const s of [-1, 1]) { const t = cyl(0.11, 0.11, 0.62, metal(0x8a1d12, 0.35, 0.6)); t.position.set(s * 0.16, 0.48, -front - 0.29); this.tanks.add(t); }
     this.tanks.visible = false; torso.add(this.tanks);
 
     // head
     const neck = (this.neck = new THREE.Group()); neck.position.y = 0.88; torso.add(neck);
-    const head = box(0.56, 0.44, 0.5, plate, 0.1); head.position.y = 0.26; neck.add(head);
-    const visor = box(0.44, 0.12, 0.06, eyeGlow, 0.03); visor.position.set(0, 0.3, 0.25); neck.add(visor);
+    const eye = (x, y, z, r) => { const e = new THREE.Mesh(new THREE.CircleGeometry(r, 24), eyeGlow); e.position.set(x, y, z); neck.add(e); return e; };
+    let head;
+    if (L.head === 'bucket') {
+      head = cyl(0.3, 0.27, 0.48, plate, 24); head.position.y = 0.26; head.rotation.z = 0.06; neck.add(head);
+      eye(-0.11, 0.3, 0.29, 0.055); eye(0.12, 0.28, 0.285, 0.045);
+      const dent = box(0.12, 0.08, 0.04, dark, 0.02); dent.position.set(0.05, 0.12, 0.27); dent.rotation.z = 0.3; neck.add(dent);
+    } else if (L.head === 'cyclops') {
+      head = box(0.48, 0.46, 0.46, plate, 0.1); head.position.y = 0.26; neck.add(head);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.035, 10, 32), dark); rim.position.set(0, 0.28, 0.24); neck.add(rim);
+      eye(0, 0.28, 0.235, 0.11);
+      const barrel = cyl(0.09, 0.11, 0.12, dark, 20); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.28, 0.27); neck.add(barrel);
+    } else if (L.head === 'dome') {
+      head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), plate); head.position.y = 0.06; neck.add(head);
+      const jaw = box(0.6, 0.14, 0.52, dark, 0.05); jaw.position.y = 0.04; neck.add(jaw);
+      const slit = box(0.5, 0.06, 0.05, eyeGlow, 0.02); slit.position.set(0, 0.2, 0.3); neck.add(slit);
+    } else if (L.head === 'horned') {
+      head = box(0.62, 0.38, 0.52, plate, 0.08); head.position.y = 0.22; neck.add(head);
+      const brow = box(0.66, 0.1, 0.14, accentM, 0.03); brow.position.set(0, 0.38, 0.22); brow.rotation.x = 0.25; neck.add(brow);
+      for (const sd of [-1, 1]) { const e = box(0.14, 0.05, 0.04, eyeGlow, 0.01); e.position.set(sd * 0.13, 0.28, 0.27); e.rotation.z = sd * -0.3; neck.add(e); }
+      const grill = box(0.36, 0.1, 0.04, dark, 0.02); grill.position.set(0, 0.1, 0.27); neck.add(grill);
+    } else if (L.head === 'monocle') {
+      head = box(0.54, 0.46, 0.5, plate, 0.14); head.position.y = 0.26; neck.add(head);
+      eye(0.13, 0.31, 0.255, 0.07); eye(-0.13, 0.31, 0.255, 0.04);
+      const mono = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.018, 8, 28), accentM); mono.position.set(0.13, 0.31, 0.26); neck.add(mono);
+      const cord = cyl(0.006, 0.006, 0.32, accentM, 6); cord.position.set(0.2, 0.15, 0.26); cord.rotation.z = 0.35; neck.add(cord);
+      const tache = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.03, 8, 20, Math.PI), dark); tache.rotation.z = Math.PI; tache.scale.set(1.4, 0.6, 1); tache.position.set(0, 0.16, 0.26); neck.add(tache);
+    } else if (L.head === 'smooth') {
+      head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 32, 20), plate); head.scale.set(1, 1.12, 1); head.position.y = 0.28; neck.add(head);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.018, 8, 48, Math.PI * 0.9), eyeGlow); band.rotation.set(Math.PI / 2, 0, Math.PI * 0.05); band.position.y = 0.3; neck.add(band);
+    } else {
+      head = box(0.56, 0.44, 0.5, plate, 0.1); head.position.y = 0.26; neck.add(head);
+      const visor = box(0.44, 0.12, 0.06, eyeGlow, 0.03); visor.position.set(0, 0.3, 0.25); neck.add(visor);
+    }
+    // on top: an antenna, a radar dish, horns or a top hat (the first thing to fly off when damaged)
     const antenna = (this.antenna = new THREE.Group()); neck.add(antenna);
-    const ant = cyl(0.018, 0.018, 0.3, dark, 8); ant.position.set(0.16, 0.6, -0.05); antenna.add(ant);
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), accentGlow); tip.position.set(0.16, 0.76, -0.05); antenna.add(tip);
+    if (L.top === 'dish') {
+      const pole = cyl(0.02, 0.02, 0.22, dark, 8); pole.position.set(-0.12, 0.6, -0.05); antenna.add(pole);
+      const dish = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 10, 0, Math.PI * 2, 0, Math.PI / 3), accentM); dish.material.side = THREE.DoubleSide; dish.rotation.x = -1.1; dish.position.set(-0.12, 0.74, -0.05); antenna.add(dish);
+      const tipD = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), accentGlow); tipD.position.set(-0.12, 0.8, 0.04); antenna.add(tipD);
+    } else if (L.top === 'horns') {
+      for (const sd of [-1, 1]) { const h = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.42, 12), metal(0xe8dcc0, 0.5, 0.2)); h.position.set(sd * 0.36, 0.52, 0.02); h.rotation.z = -sd * 0.7; antenna.add(h); }
+    } else if (L.top === 'tophat') {
+      const hat = metal(0x111015, 0.6, 0.3);
+      const brim = cyl(0.34, 0.34, 0.03, hat, 28); brim.position.y = 0.5; antenna.add(brim);
+      const crown = cyl(0.22, 0.24, 0.42, hat, 28); crown.position.y = 0.72; antenna.add(crown);
+      const bandH = cyl(0.245, 0.245, 0.07, accentM, 28); bandH.position.y = 0.55; antenna.add(bandH);
+      antenna.rotation.z = -0.08;
+    } else if (L.top === 'antenna') {
+      const ant = cyl(0.018, 0.018, 0.3, dark, 8); ant.position.set(0.16, 0.6, -0.05); antenna.add(ant);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), accentGlow); tip.position.set(0.16, 0.76, -0.05); antenna.add(tip);
+    }
     this.headMesh = head;
 
     // arms: 0 = weapon arm (right, local -x), 1 = shield arm (left, local +x)
     this.arms = [-1, 1].map((side) => {
-      const shoulder = new THREE.Group(); shoulder.position.set(side * 0.62, 0.72, 0); torso.add(shoulder);
-      const pad = box(0.3, 0.22, 0.34, accentM, 0.07); pad.position.set(side * 0.04, 0.06, 0); shoulder.add(pad);
+      const shoulder = new THREE.Group(); shoulder.position.set(side * sx, 0.72, 0); torso.add(shoulder);
+      const pad = new THREE.Group(); shoulder.add(pad);
+      if (L.shoulders === 'round') { const r = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 10), dark); pad.add(r); }
+      else if (L.shoulders === 'big') { const b = box(0.44, 0.3, 0.5, accentM, 0.1); b.position.set(side * 0.08, 0.08, 0); pad.add(b); }
+      else if (L.shoulders === 'spikes') {
+        const b = box(0.36, 0.26, 0.4, accentM, 0.07); b.position.set(side * 0.05, 0.07, 0); pad.add(b);
+        for (const z of [-0.12, 0, 0.12]) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.2, 8), metal(0xd8d8de, 0.3, 0.9)); sp.position.set(side * 0.1, 0.27, z); sp.rotation.z = -side * 0.35; pad.add(sp); }
+      } else if (L.shoulders === 'epaulettes') {
+        const b = box(0.32, 0.08, 0.34, accentM, 0.03); b.position.set(side * 0.04, 0.14, 0); pad.add(b);
+        for (const z of [-0.12, -0.04, 0.04, 0.12]) { const f = cyl(0.012, 0.012, 0.12, accentM, 6); f.position.set(side * 0.2, 0.06, z); pad.add(f); }
+      } else { const b = box(0.3, 0.22, 0.34, accentM, 0.07); b.position.set(side * 0.04, 0.06, 0); pad.add(b); }
       const upper = box(0.18, 0.44, 0.2, dark, 0.05); upper.position.y = -0.24; shoulder.add(upper);
       const elbow = new THREE.Group(); elbow.position.y = -0.46; shoulder.add(elbow);
       const fore = box(0.2, 0.42, 0.22, plate, 0.05); fore.position.y = -0.21; elbow.add(fore);
@@ -295,7 +392,7 @@ class Robot {
     root.rotation.y = facing > 0 ? Math.PI / 2 : -Math.PI / 2;
     // parts that come off, in order: antenna, shield-arm pad, backpack, knee, weapon-arm pad, other knee
     this.parts = [this.antenna, this.arms[1].pad, this.pack, this.kneeCaps[0], this.arms[0].pad, this.kneeCaps[1]];
-    root.scale.setScalar(1.28);
+    root.scale.setScalar(1.28 * (L.scale ?? 1));
     shadow(root);
     // glowing and see-through things don't cast shadows
     this.shields.energy.castShadow = false; this.iceShell.traverse((m) => (m.castShadow = false));
@@ -460,7 +557,7 @@ export class Arena3D {
     this.smoke = new Particles(scene, 3500, THREE.NormalBlending);
     this.sky = new Particles(scene, 6000, THREE.AdditiveBlending); // fireworks
     this.confetti = this.buildConfetti();
-    this.robots = [new Robot(scene, COLORS.you, 1), new Robot(scene, COLORS.enemy, -1)];
+    this.robots = [new Robot(scene, LOOKS.you, 1), new Robot(scene, LOOKS.enemy, -1)];
     this.transients = []; // meshes that live for a moment: beams, rockets, flashes, rings
     this.lightPool = Array.from({ length: 6 }, () => { const L = new THREE.PointLight(0xffffff, 0, 9, 2); scene.add(L); return L; });
     this.followSpot = new THREE.SpotLight(0xfff1dc, 0, 30, 0.32, 0.6, 1.2); scene.add(this.followSpot, this.followSpot.target);
@@ -506,6 +603,15 @@ export class Arena3D {
   // Run the arena forward by a number of seconds in fixed steps, then draw once.
   advance(seconds) { const n = Math.max(1, Math.round(seconds * 60)); for (let k = 0; k < n; k++) this.frame(1 / 60, k < n - 1); }
 
+  // dress a corner in an opponent's build (by enemy id); the bot is rebuilt only when the look changes
+  setLook(i, id) {
+    const look = lookFor(id), old = this.robots[i];
+    if (old.look === look) return;
+    this.scene.remove(old.root);
+    old.root.traverse((o) => { o.geometry?.dispose?.(); });
+    this.robots[i] = new Robot(this.scene, look, i ? -1 : 1);
+    this.robots[i].root.position.copy(old.root.position); this.robots[i].x = old.x;
+  }
   setActive(on) { this.active = on; this.sfx.setEnabled(on && this.soundOn); if (on) { this.clock.getDelta(); this.resize(); } }
   setSound(on) { this.soundOn = on; this.sfx.setEnabled(on && this.active); }
   // a sound, panned to where it happens

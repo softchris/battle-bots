@@ -558,7 +558,7 @@ function enterFight(r, { fromLink = false } = {}) {
   renderLog();
   setView(view);
   // wait for the 3D arena (loaded on the first fight) so the ring walk always plays
-  Promise.resolve(view === '3d' ? ensureArena() : null).then(() => requestAnimationFrame(() => { setView(view); fightWf && fightGraph.fit(); showFrame(0, false); play(); }));
+  Promise.resolve(view === '3d' ? ensureArena() : null).then(() => requestAnimationFrame(() => { arena?.setLook(1, r.meta?.enemy); setView(view); fightWf && fightGraph.fit(); showFrame(0, false); play(); }));
 }
 
 function exitFight({ result = false } = {}) {
