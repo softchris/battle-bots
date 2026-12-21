@@ -49,6 +49,7 @@ const moveLabel = (a) => MOVES[a]?.label ?? a;
 // ---------- start ----------
 async function init() {
   CONFIG = await (await fetch('/api/config')).json();
+  if (!$('menu').hidden && !$('menuMain').hidden) showMenu(); // now the menu can say how far you've got
   editor = new PlanEditor($('canvas'), { onChange: planChanged, onSelect: () => { tab = 'node'; flagged = null; renderInspector(); }, costOf: cost });
   fightGraph = new PlanEditor($('fightGraph'), { readonly: true, costOf: cost });
   editor.setWorkflow(wf);
@@ -533,7 +534,7 @@ async function ready() {
 // The fight screen
 // =====================================================================================================
 const LANE = 10;
-let replay = null, frame = 0, playing = false, timer = null, speed = 1, fightWf = null, finished = false;
+let replay = null, frame = 0, playing = false, timer = null, speed = store.get('speed', 1), fightWf = null, finished = false;
 let view = store.get('view', '3d'), arena = null, arenaLoading = null, arenaMod = null, soundOn = store.get('sound', true);
 const scarsAt = (k) => (arenaMod && replay ? arenaMod.scarsFrom(replay.turns, k) : undefined);
 const is3d = () => view === '3d' && arena;
@@ -687,7 +688,8 @@ function ensureArena() {
   if (arena || arenaLoading) return arenaLoading;
   arenaLoading = import('./arena3d.js').then((m) => {
     $('stage3d').innerHTML = '';
-    arenaMod = m; arena = new m.Arena3D($('stage3d')); arena.setSound(soundOn); arena.koOverride = store.get('koTest', '');
+    window.__noBloom = store.get('lite', false);
+    arenaMod = m; arena = new m.Arena3D($('stage3d')); arena.setSound(soundOn); arena.koOverride = store.get('koTest', ''); arena.sfx.setVolume(store.get('sfxVol', 100) / 100);
     arena.setActive(document.body.classList.contains('is-fight') && view === '3d');
     if (replay) { arena.setState(replay.start); arena.setState(stateAt(frame), scarsAt(frame)); }
     return arena;
@@ -759,6 +761,7 @@ $('prev').onclick = () => { pause(); showFrame(Math.max(0, frame - 1), false); }
 $('next').onclick = () => { pause(); if (frame < replay.turns.length) showFrame(frame + 1, true); };
 $('scrub').oninput = (e) => { pause(); showFrame(+e.target.value, false); };
 $('speed').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; $('speed').textContent = speed + 'x'; };
+$('speed').textContent = speed + 'x';
 $('view').onclick = () => { setView(view === '3d' ? '2d' : '3d'); showFrame(frame, false); };
 $('share').onclick = async () => { const url = location.origin + '/r/' + replay.id; try { await navigator.clipboard.writeText(url); $('share').textContent = 'Copied'; } catch { $('share').textContent = url; } setTimeout(() => ($('share').textContent = 'Share'), 2000); };
 // sound: the arena's effects and crowd, and the menu music, behind one switch (in the header and the playback bar)
@@ -768,12 +771,12 @@ showSound();
 // testing: pick which knockout plays, whatever weapon lands it
 $('koTest').value = store.get('koTest', '');
 $('koTest').onchange = () => { store.set('koTest', $('koTest').value); if (arena) arena.koOverride = $('koTest').value; };
-const toggleSound = () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); if (arena) { arena.setSound(soundOn); arena.sfx.unlock(); } music?.setEnabled(soundOn); };
+const toggleSound = () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); if (arena) { arena.setSound(soundOn); arena.sfx.unlock(); } music?.setEnabled(soundOn); renderSettings(); };
 $('sound').onclick = toggleSound; $('soundTop').onclick = toggleSound;
 // browsers only allow sound after a click or key press: the first one unlocks it and starts the menu music
 for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => {
   unlockAudio(); arena?.sfx.unlock();
-  if (!music) { music = new MenuMusic(); music.setEnabled(soundOn); if (document.body.classList.contains('is-build')) music.play(); }
+  if (!music) { music = new MenuMusic(); music.setEnabled(soundOn); music.setVolume(store.get('musicVol', 100) / 100); if (document.body.classList.contains('is-build')) music.play(); }
 });
 document.addEventListener('keydown', (e) => {
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
@@ -785,17 +788,72 @@ document.addEventListener('keydown', (e) => {
   } else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
 });
 // ---------- the start menu ----------
-function showMenu() { $('menu').hidden = false; $('onePlayer').focus(); }
+// main (1 Player / Continue, New game, Settings, 2 Players soon), a New game confirmation, and Settings
+const menuPanel = (which) => {
+  for (const [id, k] of [['menuMain', 'main'], ['menuConfirm', 'confirm'], ['menuSettings', 'settings']]) $(id).hidden = which !== k;
+  $('menuFoot').hidden = which !== 'main';
+  if (which === 'settings') renderSettings();
+  ($(which === 'main' ? 'onePlayer' : which === 'confirm' ? 'cancelNew' : 'settingsBack')).focus();
+};
+const hasProgress = () => beaten.size > 0 || store.get('plan', null) != null;
+function showMenu() {
+  $('menu').hidden = false;
+  const n = beaten.size;
+  const total = CONFIG?.enemies?.length;
+  $('onePlayer').innerHTML = hasProgress() ? `Continue${n ? `<small>${total ? `${n} of ${total}` : n} opponents beaten</small>` : ''}` : '1 Player';
+  menuPanel('main');
+}
 function startOnePlayer() {
   $('menu').hidden = true;
   unlockAudio(); // this click is the one browsers want before any sound
-  if (!music) { music = new MenuMusic(); music.setEnabled(soundOn); }
+  if (!music) { music = new MenuMusic(); music.setEnabled(soundOn); music.setVolume(store.get('musicVol', 100) / 100); }
   if (document.body.classList.contains('is-build')) music.play();
 }
-$('menuBot0').innerHTML = robotSvg('#fd8925', '#ffb552'); $('menuBot1').innerHTML = robotSvg('#a06ff6', '#eb4b72');
+// New game: wipe progress (plan, beaten opponents, coaching) but keep settings and the webhook, then start fresh
+function newGame() {
+  for (const k of ['beaten', 'plan', 'enemy', 'coached', 'source', 'builtin']) { try { localStorage.removeItem('bb:' + k); } catch {} }
+  try { sessionStorage.setItem('bb:fresh', '1'); } catch {}
+  location.reload();
+}
 $('onePlayer').onclick = startOnePlayer;
+$('newGame').onclick = () => (hasProgress() ? menuPanel('confirm') : startOnePlayer());
+$('confirmNew').onclick = newGame;
+$('cancelNew').onclick = () => menuPanel('main');
+$('settingsBtn').onclick = () => menuPanel('settings');
+$('settingsBack').onclick = () => menuPanel('main');
+// settings: each one saves at once and applies straight away
+function renderSettings() {
+  const cur = { sound: soundOn ? 'on' : 'off', view, lite: store.get('lite', false) ? 'lite' : 'full', speed: String(speed), unlock: unlockAll ? 'all' : 'order' };
+  document.querySelectorAll('#menuSettings .seg').forEach((g) => g.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === cur[g.dataset.set])));
+  $('setMusic').value = store.get('musicVol', 100); $('setSfx').value = store.get('sfxVol', 100);
+  $('koTest').value = store.get('koTest', '');
+}
+document.querySelectorAll('#menuSettings .seg').forEach((g) => g.addEventListener('click', (e) => {
+  const v = e.target.closest('button')?.dataset.v; if (!v) return;
+  const k = g.dataset.set;
+  if (k === 'sound' && (v === 'on') !== soundOn) toggleSound();
+  if (k === 'view') { setView(v); if (v === '3d') ensureArena(); }
+  if (k === 'lite') { store.set('lite', v === 'lite'); if (arena) arena.lite = v === 'lite'; }
+  if (k === 'speed') { speed = +v; store.set('speed', speed); $('speed').textContent = speed + 'x'; }
+  if (k === 'unlock') { unlockAll = v === 'all'; store.set('unlockAll', unlockAll); renderOppMenu(); renderPalette(); renderInspector(); }
+  renderSettings();
+}));
+$('setMusic').oninput = (e) => { store.set('musicVol', +e.target.value); music?.setVolume(+e.target.value / 100); };
+$('setSfx').oninput = (e) => { store.set('sfxVol', +e.target.value); arena?.sfx.setVolume(+e.target.value / 100); };
 $('logoBtn').onclick = () => { if (document.body.classList.contains('is-fight')) exitFight(); showMenu(); };
-document.addEventListener('keydown', (e) => { if (!$('menu').hidden && e.key === 'Enter') { e.preventDefault(); startOnePlayer(); } });
-// a shared replay link goes straight to the fight; everything else starts at the menu
-if (/^\/r\//.test(location.pathname)) $('menu').hidden = true; else showMenu();
+document.addEventListener('keydown', (e) => {
+  if ($('menu').hidden) return;
+  if (e.key === 'Escape') { e.preventDefault(); menuPanel('main'); return; }
+  // up and down move between the menu's buttons, like a fighting game
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const items = [...$('menu').querySelectorAll('.menu-panel:not([hidden]) button, .menu-panel:not([hidden]) select, .menu-panel:not([hidden]) input, #menuMain:not([hidden]) button:not([disabled])')];
+    const i = items.indexOf(document.activeElement);
+    if (e.target.tagName === 'INPUT' && e.target.type === 'range') return;
+    e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+  }
+  if (e.key === 'Enter' && !['BUTTON', 'SELECT', 'INPUT'].includes(e.target.tagName) && !$('menuMain').hidden) { e.preventDefault(); startOnePlayer(); }
+});
+// a shared replay link goes straight to the fight; a fresh New game goes straight to the bot; everything else starts at the menu
+let freshStart = false; try { freshStart = sessionStorage.getItem('bb:fresh') === '1'; sessionStorage.removeItem('bb:fresh'); } catch {}
+if (/^\/r\//.test(location.pathname) || freshStart) $('menu').hidden = true; else showMenu();
 init();
