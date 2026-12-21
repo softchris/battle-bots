@@ -769,8 +769,10 @@ let music = null;
 const showSound = () => { for (const id of ['sound', 'soundTop']) $(id).textContent = soundOn ? 'Sound on' : 'Sound off'; };
 showSound();
 // testing: pick which knockout plays, whatever weapon lands it
-$('koTest').value = store.get('koTest', '');
-$('koTest').onchange = () => { store.set('koTest', $('koTest').value); if (arena) arena.koOverride = $('koTest').value; };
+// the same pick lives in the header (before a fight) and in Settings; they stay in step
+const setKoTest = (v) => { store.set('koTest', v); for (const id of ['koTest', 'koTestTop']) $(id).value = v; if (arena) arena.koOverride = v; };
+setKoTest(store.get('koTest', ''));
+for (const id of ['koTest', 'koTestTop']) $(id).onchange = (e) => setKoTest(e.target.value);
 const toggleSound = () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); if (arena) { arena.setSound(soundOn); arena.sfx.unlock(); } music?.setEnabled(soundOn); renderSettings(); };
 $('sound').onclick = toggleSound; $('soundTop').onclick = toggleSound;
 // browsers only allow sound after a click or key press: the first one unlocks it and starts the menu music
