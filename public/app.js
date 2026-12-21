@@ -637,7 +637,7 @@ function showFrame(k, animate) {
   if (last && animate && !finished) {
     finished = true;
     const done = () => { if (document.body.classList.contains('is-fight')) exitFight({ result: true }); };
-    // a 3D knockout plays FINISH HIM and its own ending: wait for the arena to say it's over (at most 20 s)
+    // a 3D knockout plays FINAL BLOW and its own ending: wait for the arena to say it's over (at most 20 s)
     if (is3d() && ko) { const t0 = performance.now(); const wait = () => { if (!document.body.classList.contains('is-fight')) return; if (arena.finaleDone() || performance.now() - t0 > 20000) setTimeout(done, 600); else setTimeout(wait, 200); }; setTimeout(wait, 1500); }
     else setTimeout(done, (is3d() ? 2600 : 2200) / speed);
   }
