@@ -948,9 +948,11 @@ export class Arena3D {
       const need = Math.abs(R.x - A.x) > 1.7, to = R.x - A.facing * 1.5, dist = Math.abs(to - A.x);
       const g2 = go + 0.75, run = need ? 0.3 + dist * 0.06 : 0, hit = g2 + run;
       at(1.1, () => { A.anim = { kind: 'draw', t0: this.turnT }; });
-      if (need) at(g2 - 0.05, () => { A.anim = { kind: 'walk', t0: this.turnT, from: A.x, to, dur: run, steps: Math.max(1, Math.round(dist / 1.3)), sprint: true }; this.snd('whoosh', { big: 0.8 }, A.x); });
-      at(hit + 0.02, () => { A.axeStyle = 'uppercut'; A.anim = { kind: 'attack', weapon: 'axe', style: 'uppercut', t0: this.turnT, reach: true }; });
-      at(hit + 0.34, () => { this.snd('clang', { gain: 1.3 }, R.x); this.burst(R.chestWorld(), 'spark', 60, 8, { gravity: -9, drag: 0.6 }); this.knockout(R, A, 'axe'); });
+      // far away: one move, sprinting in and winding the uppercut up on the way; close: just the uppercut
+      const strike = need ? g2 - 0.05 + run + 0.07 : hit + 0.34;
+      if (need) at(g2 - 0.05, () => { A.axeStyle = 'uppercut'; A.anim = { kind: 'attack', weapon: 'axe', style: 'uppercut', t0: this.turnT, reach: false, run: { from: A.x, to, dur: run, steps: Math.max(1, Math.round(dist / 1.3)) } }; this.snd('whoosh', { big: 0.8 }, A.x); });
+      else at(hit + 0.02, () => { A.axeStyle = 'uppercut'; A.anim = { kind: 'attack', weapon: 'axe', style: 'uppercut', t0: this.turnT, reach: true }; });
+      at(strike, () => { this.snd('clang', { gain: 1.3 }, R.x); this.burst(R.chestWorld(), 'spark', 60, 8, { gravity: -9, drag: 0.6 }); this.knockout(R, A, 'axe'); });
     } else if (move === 'laser') {
       at(go - 0.4, () => A.setWeapon('laser'));
       at(go, () => { A.anim = { kind: 'attack', weapon: 'laser', t0: this.turnT, reach: false }; });
@@ -1335,9 +1337,20 @@ export class Arena3D {
     if (a?.kind === 'struggle' && !a.heard) { a.heard = true; this.snd('creak', {}, R.x); }
     if (a?.kind === 'struggle') { const u = seg(tt, a.t0, a.t0 + 0.6); x = R.x + Math.sin(u * 40) * 0.05 * (1 - u); if (u >= 1) R.anim = null; }
     if (a?.kind === 'attack') {
-      const u = tt - a.t0;
+      let u = tt - a.t0;
+      // an attack on the run (the axe finisher): sprint in, winding up on the way, so the blow lands as it arrives
+      if (a.run) {
+        const r = a.run, ur = seg(tt, a.t0, a.t0 + r.dur);
+        x = r.from + (r.to - r.from) * (ur * ur * (3 - 2 * ur) * 0.3 + ur * 0.7);
+        if (ur < 1) {
+          walk = Math.sin(ur * Math.PI * 2 * r.steps) * 1.5; bob += Math.abs(walk) * 0.06; lean += 0.28 * Math.sin(Math.min(1, ur * 4) * Math.PI / 2);
+          sh1 = -0.8 - walk * 0.5; el1 = -1.6;
+          const stepN = Math.floor(ur * 2 * r.steps + 0.25); if (stepN !== a.stepN) { a.stepN = stepN; this.snd('step', { heavy: 1.2, gap: 0.06 }, x); }
+        } else { R.x = r.to; x = r.to; }
+        u = tt - a.t0 - (r.dur - 0.25);
+      }
       if (a.weapon === 'axe') {
-        const wind = eo(seg(u, 0, 0.22)), chop = eio(seg(u, 0.22, 0.34)), back = seg(u, 0.55, 0.85), rel = 1 - eio(back);
+        const wind = eo(seg(u, a.run ? -0.4 : 0, 0.22)), chop = eio(seg(u, 0.22, 0.34)), back = seg(u, 0.55, 0.85), rel = 1 - eio(back);
         if (a.style === 'uppercut') {
           // drop low with the blade down and back, then drive up through the target, rising onto the toes
           sh0 = -0.9 + wind * 1.5 - chop * 3.9 * rel + (1 - rel) * 0; el0 = -1.3 + wind * 1.0 + chop * 0.3;
