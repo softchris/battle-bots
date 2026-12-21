@@ -18,7 +18,7 @@ export class MenuMusic {
   constructor() {
     this.ctx = audioContext();
     this.ok = !!this.ctx;
-    this.enabled = true; this.playing = false; this.voice = null; this.track = 0;
+    this.enabled = true; this.playing = false; this.voice = null; this.track = 0; this.vol = 1;
     if (!this.ok) return;
     this.out = this.ctx.createGain(); this.out.gain.value = 0;
     this.out.connect(this.ctx.destination);
@@ -59,7 +59,7 @@ export class MenuMusic {
   play() {
     if (!this.ok || this.playing) return;
     this.playing = true;
-    this.fade(this.enabled ? LEVEL : 0, 1.5);
+    this.fade(this.enabled ? LEVEL * this.vol : 0, 1.5);
     if (!this.voice) this.startTrack(this.track);
   }
   stop(fade = 0.8) {
@@ -73,6 +73,10 @@ export class MenuMusic {
   setEnabled(on) {
     this.enabled = on;
     if (!this.ok) return;
-    this.out.gain.setTargetAtTime(on && this.playing ? LEVEL : 0, this.ctx.currentTime, 0.1);
+    this.out.gain.setTargetAtTime(on && this.playing ? LEVEL * this.vol : 0, this.ctx.currentTime, 0.1);
+  }
+  setVolume(v) {
+    this.vol = v;
+    if (this.ok) this.out.gain.setTargetAtTime(this.enabled && this.playing ? LEVEL * v : 0, this.ctx.currentTime, 0.1);
   }
 }

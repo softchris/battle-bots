@@ -17,11 +17,39 @@
     <div class="menu-brand">n8n</div>
     <h1>Battle Bots</h1>
     <p>Your workflow is your bot.</p>
-    <div class="menu-buttons">
+    <div class="menu-buttons" id="menuMain">
       <button class="btn menu-btn" id="onePlayer">1 Player</button>
+      <button class="menu-btn menu-alt" id="newGame">New game</button>
+      <button class="menu-btn menu-alt" id="settingsBtn">Settings</button>
       <button class="menu-btn soon" id="twoPlayers" disabled>2 Players <span>coming soon</span></button>
     </div>
-    <div class="menu-foot">Build a bot, beat six opponents, one idea at a time. <span class="muted">Press Enter to start.</span></div>
+    <div class="menu-panel" id="menuConfirm" hidden>
+      <h2>Start a new game?</h2>
+      <p class="small">Your plan goes back to the starter, and the opponents you've beaten are locked again. Your settings and n8n webhook stay.</p>
+      <div class="menu-buttons">
+        <button class="btn menu-btn" id="confirmNew">Start over</button>
+        <button class="menu-btn menu-alt" id="cancelNew">Keep my progress</button>
+      </div>
+    </div>
+    <div class="menu-panel settings" id="menuSettings" hidden>
+      <h2>Settings</h2>
+      <div class="set-row"><span>Sound</span><div class="seg" data-set="sound"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+      <div class="set-row"><span>Music volume</span><input type="range" id="setMusic" min="0" max="100" step="5" aria-label="Music volume"></div>
+      <div class="set-row"><span>Effects volume</span><input type="range" id="setSfx" min="0" max="100" step="5" aria-label="Effects volume"></div>
+      <div class="set-row"><span>Arena</span><div class="seg" data-set="view"><button data-v="3d">3D</button><button data-v="2d">2D</button></div></div>
+      <div class="set-row"><span>Graphics</span><div class="seg" data-set="lite"><button data-v="full">Full</button><button data-v="lite">Lite</button></div></div>
+      <div class="set-row"><span>Fight speed</span><div class="seg" data-set="speed"><button data-v="1">1x</button><button data-v="2">2x</button><button data-v="4">4x</button></div></div>
+      <div class="set-row"><span>Opponents</span><div class="seg" data-set="unlock"><button data-v="order">In order</button><button data-v="all">All open</button></div></div>
+      <div class="set-row"><span>Test knockout <small>for testing</small></span>
+        <select id="koTest" class="ko-test" aria-label="Test knockout">
+          <option value="">As fought</option>
+          <option value="axe">Axe uppercut</option>
+          <option value="laser">Laser</option>
+          <option value="rocket">Rocket</option>
+        </select></div>
+      <div class="menu-buttons"><button class="btn menu-btn" id="settingsBack">Done</button></div>
+    </div>
+    <div class="menu-foot" id="menuFoot">Build a bot, beat six opponents, one idea at a time. <span class="muted">Press Enter to start.</span></div>
   </div>
 </div>
 <div class="app">
@@ -41,12 +69,6 @@
     </div>
     <div class="title fight-only"><span id="fightTitle"></span></div>
     <div class="actions build-only">
-      <select id="koTest" class="ko-test" title="For testing: play this knockout, whatever weapon lands the final blow" aria-label="Test knockout">
-        <option value="">KO: as fought</option>
-        <option value="axe">KO: axe uppercut</option>
-        <option value="laser">KO: laser</option>
-        <option value="rocket">KO: rocket</option>
-      </select>
       <button class="ghost" id="soundTop" title="Music and sound on or off">Sound on</button>
       <button class="ghost src-canvas" id="exportBtn">Export to n8n</button>
       <button class="btn" id="readyBtn">Ready: fight ▸</button>

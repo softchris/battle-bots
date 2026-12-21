@@ -41,7 +41,8 @@ export class Sfx {
   }
 
   unlock() { if (this.ok && this.ctx.state !== 'running') this.ctx.resume().then(() => this.startCrowd()).catch(() => {}); else this.startCrowd(); }
-  setEnabled(on) { this.enabled = on; if (this.ok) this.master.gain.setTargetAtTime(on ? 1.3 : 0, this.now(), 0.05); }
+  setEnabled(on) { this.enabled = on; if (this.ok) this.master.gain.setTargetAtTime(on ? 1.3 * (this.vol ?? 1) : 0, this.now(), 0.05); }
+  setVolume(v) { this.vol = v; if (this.ok && this.enabled) this.master.gain.setTargetAtTime(1.3 * v, this.now(), 0.05); }
   get live() { return this.ok && this.enabled && (this.offline || this.ctx.state === 'running'); }
   now() { return this.when ?? this.ctx.currentTime; }
 
