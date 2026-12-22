@@ -2,13 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e0918">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>n8n Battle Bots</title>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%276%27 y=%278%27 width=%2720%27 height=%2716%27 rx=%275%27 fill=%27%23fd8925%27/%3E%3Crect x=%2710%27 y=%2712%27 width=%2712%27 height=%275%27 rx=%272.5%27 fill=%27%230e0918%27/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/app.css">
+<base href="/">
+<link rel="stylesheet" href="app.css">
 </head>
 <body class="is-build">
 <div class="menu" id="menu">
@@ -42,10 +45,11 @@
       <div class="set-row"><span>Opponents</span><div class="seg" data-set="unlock"><button data-v="order">In order</button><button data-v="all">All open</button></div></div>
       <div class="set-row"><span>Test knockout <small>for testing</small></span>
         <select id="koTest" class="ko-test" aria-label="Test knockout">
-          <option value="">As fought</option>
-          <option value="axe">Axe uppercut</option>
-          <option value="laser">Laser</option>
-          <option value="rocket">Rocket</option>
+          <option value="">Pick on screen</option>
+          <option value="axe">Always axe uppercut</option>
+          <option value="laser">Always laser</option>
+          <option value="rocket">Always rocket</option>
+          <option value="frost">Always frost shatter</option>
         </select></div>
       <div class="menu-buttons"><button class="btn menu-btn" id="settingsBack">Done</button></div>
     </div>
@@ -69,12 +73,6 @@
     </div>
     <div class="title fight-only"><span id="fightTitle"></span></div>
     <div class="actions build-only">
-      <select id="koTestTop" class="ko-test" title="For testing: play this knockout, whatever weapon lands the final blow" aria-label="Test knockout">
-        <option value="">KO: as fought</option>
-        <option value="axe">KO: axe uppercut</option>
-        <option value="laser">KO: laser</option>
-        <option value="rocket">KO: rocket</option>
-      </select>
       <button class="ghost" id="soundTop" title="Music and sound on or off">Sound on</button>
       <button class="ghost src-canvas" id="exportBtn">Export to n8n</button>
       <button class="btn" id="readyBtn">Ready: fight ▸</button>
@@ -108,13 +106,14 @@
       <div class="canvas-wrap src-canvas">
         <div id="canvas" class="canvas"></div>
         <div class="coach" id="coach" hidden></div>
-        <div class="canvas-tools"><button class="ghost" id="fitBtn" title="Fit the plan on screen">Fit</button><button class="ghost" id="undoBtn" title="Undo (Ctrl+Z)">Undo</button></div>
+        <div class="canvas-tools"><button class="ghost phone-only" id="drawerBtn">Scout</button><button class="ghost" id="fitBtn" title="Fit the plan on screen">Fit</button><button class="ghost" id="undoBtn" title="Undo (Ctrl+Z)">Undo</button></div>
       </div>
       <div class="rerun src-canvas" id="rerun"></div>
       <div class="alt" id="alt"></div>
     </section>
 
     <aside class="inspector" id="inspector"></aside>
+    <button class="drawer-close phone-only" id="drawerClose" aria-label="Close">&times;</button>
   </main>
 
   <!-- 2. Fight: the arena fills the screen, your plan is a minimap top left -->
@@ -134,6 +133,11 @@
         <div class="callout p1" id="call0"></div><div class="callout p2" id="call1"></div>
         <div class="bot p1" id="bot0"></div><div class="bot p2" id="bot1"></div>
       </div>
+      <div class="finisher" id="finisher" hidden>
+        <div class="fin-title">Choose the final blow</div>
+        <div class="fin-btns" id="finBtns"></div>
+        <div class="fin-timer"><i id="finTimer"></i></div>
+      </div>
       <div class="playback">
         <button class="ghost" id="prev" title="Previous turn">&#9664;</button>
         <button class="ghost" id="play" title="Play or pause">Pause</button>
@@ -148,7 +152,8 @@
   </main>
 </div>
 
+<div class="rotate" id="rotate"><div><div class="rotate-phone"></div><b>Turn your phone sideways</b><span>Battle Bots plays in landscape.</span></div></div>
 <div class="modal" id="modal" hidden><div class="modal-card" id="modalCard"></div></div>
-<script type="module" src="/app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

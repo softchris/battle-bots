@@ -3,6 +3,7 @@
 Build workflows. Fight robots. Win glory.
 
 **Project page:** https://softchris.github.io/battle-bots/
+**Play it now, in your browser (phones too, in landscape):** https://softchris.github.io/battle-bots/play/
 
 [![Watch the 40 s trailer of n8n Battle Bots](docs/images/battle-bots-trailer-poster-play.jpg)](https://softchris.github.io/battle-bots/#demo)
 
@@ -45,6 +46,18 @@ Controls and fallbacks:
 - Three.js loads from jsDelivr, so 3D needs internet when the page loads. Without it, the viewer falls back to 2D.
 
 ![The 2D lane: the starter bot advances while its IF branch lights up in the workflow mini-map](docs/images/arena-screenshot.png)
+
+## Play in the browser (GitHub Pages)
+
+The game also runs with no server at all: https://softchris.github.io/battle-bots/play/. The browser simulates each fight itself, with the same engine. Bots that run in n8n (webhooks) and saved replay links need the server, so that version leaves them out.
+
+It's built for a booth: put `https://softchris.github.io/battle-bots/play/qr.html` on a screen. People scan the code, turn their phone sideways and play. On a phone the game uses the whole screen: the moves sit in a strip on the left, you drag them onto the canvas with a finger, pinch to zoom, tap a node to change it, and pick your final blow with a tap.
+
+After changing anything in `public/` or `src/`, rebuild the Pages copy and commit it:
+
+```bash
+node tools/build-pages.mjs     # writes docs/play/
+```
 
 ## Quick start (no Docker)
 

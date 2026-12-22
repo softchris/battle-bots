@@ -47,6 +47,7 @@ const LOOKS = {
   mimic: { body: 0x9a9eab, accent: 0x7d55c7, glow: 0xff4fd8, head: 'smooth', chest: 'box', shoulders: 'pads', top: 'none', back: 'pack', scale: 1.0, rough: 0.2, metalness: 1 },
 };
 export const lookFor = (id) => LOOKS[id] ?? LOOKS.enemy;
+export const FINISHERS = ['axe', 'laser', 'rocket', 'frost']; // the four endings
 const WEAPON_OF = { axe: 'axe', flame: 'flame', frost: 'frost', laser: 'laser', rocket: 'rocket' };
 const LABELS = {
   advance: 'ADVANCE', retreat: 'RETREAT', recharge: 'RECHARGE', idle: '\u2026',
@@ -833,13 +834,13 @@ export class Arena3D {
       this.debris = []; this.winner = null; this.fightOn = false; this.confetti.life.fill(0); this.sky.life.fill(0);
     }
     this.intro = null;
-    this.slowmo = null; this.cine = null; this.koT = null; this.finishing = null; this.sdT = -1e9; this.suddenDeath = false; this.finishTitle.style.opacity = 0; this.timeScale = 1; if (this.followSpot) this.followSpot.intensity = 0; this.koTitle.style.opacity = 0; this.bars.forEach((b) => (b.style.height = 0));
+    this.slowmo = null; this.cine = null; this.koT = null; this.finishing = null; this.choosing = null; this.onChooseCancel?.(); this.sdT = -1e9; this.suddenDeath = false; this.finishTitle.style.opacity = 0; this.timeScale = 1; if (this.followSpot) this.followSpot.intensity = 0; this.koTitle.style.opacity = 0; this.bars.forEach((b) => (b.style.height = 0));
     st.forEach((b, i) => {
       const R = this.robots[i];
       if (b.maxHp) R.maxHp = b.maxHp;
       R.maxHp = Math.max(R.maxHp ?? 100, b.hp); R.hp = b.hp;
       if (R.fall?.rocket) { R.fall.rocket.removeFromParent(); R.fall.rocket = null; }
-      R.root.visible = true; R.body.rotation.set(0, 0, 0); R.body.position.y = 0; R.dazed = null; R.ent = null; R.antenna.position.y = 0; R.antenna.rotation.x = 0;
+      R.root.visible = true; R.body.rotation.set(0, 0, 0); R.body.position.y = 0; R.dazed = null; R.ent = null; R.frozenSolid = false; R.antenna.position.y = 0; R.antenna.rotation.x = 0;
       R.x = laneX(b.position); R.root.position.set(R.x, 0, 0); R.root.rotation.z = 0;
       R.ko = 0; R.fall = null; R.anim = null; R.setWeapon(null); R.shield = null; R.flaming = null; R.hurtT = 0;
       R.burning = b.burn > 0; R.frozen = b.frozen > 0; R.iceT = R.frozen ? 1 : 0;
@@ -1151,15 +1152,17 @@ export class Arena3D {
 
   // the final blow: slow motion, a cinematic camera, then the bot goes down (or over the ropes)
   knockout(R, A, cause) {
+    this.buzz([90, 50, 180]);
     if (this.koOverride) cause = this.koOverride; // testing: the ending picked before the fight
     R.dazed = null; this.finishing = null;
     const dir = Math.sign(R.x - A.x) || -R.facing;
     R.burning = false; R.frozen = false; R.shield = null; R.anim = null;
     // axe: an uppercut over the ropes. laser: down on its knees, then face first into the mat.
     // rocket: the rocket carries it out of the ring, over the crowd, and goes up like fireworks.
-    const style = cause === 'laser' ? 'kneel' : cause === 'rocket' ? 'rocket' : 'flight';
+    const style = cause === 'laser' ? 'kneel' : cause === 'rocket' ? 'rocket' : cause === 'frost' ? 'shatter' : 'flight';
     this.startFall(R, dir, false, cause === 'none' || cause === 'burn' ? 0.45 : 1, cause === 'axe' && (A.axeStyle === 'uppercut' || this.koOverride === 'axe'), cause === 'axe');
-    if (style !== 'flight') this.startScripted(R, style, A);
+    if (style === 'shatter') this.shatter(R);
+    else if (style !== 'flight') this.startScripted(R, style, A);
     this.slowmo = { t0: this.realT, R, style };
     this.snd('groan', { voice: this.voice(R), ko: true, gap: 0 }, R.x); this.sfx.play('roar', { big: 1 });
     this.cine = { R, A, t0: this.realT };
@@ -1177,13 +1180,32 @@ export class Arena3D {
 
   // the last hit leaves it out on its feet: FINAL BLOW, then the winner finishes it in its own move
   finishHim(R, A, cause) {
-    const move = this.koOverride || (['axe', 'laser', 'rocket'].includes(cause) ? cause : 'axe');
     R.dazed = { t0: this.realT }; R.anim = null; R.burning = false; R.frozen = false; R.shield = null;
     this.cine = { R, A, t0: this.realT };
     this.finishing = { t0: this.realT, R, A };
     this.cheer = 0.9; this.sfx.play('finish', {}); this.snd('groan', { voice: this.voice(R), gap: 0 }, R.x);
-    const t = this.turnT, at = (dt, fn) => this.events.push({ t: t + dt, fn });
+    // the test pick plays as set; your bot's win waits for you to pick an ending; the opponent picks at random
+    if (this.koOverride) return this.finisher(R, A, this.koOverride, false);
+    if (A === this.robots[0] && this.onChoose) {
+      this.choosing = { R, A, t0: this.realT };
+      this.onChoose(FINISHERS, (move) => this.choose(move));
+      return;
+    }
+    const move = FINISHERS[Math.floor(Math.random() * FINISHERS.length)];
+    this.onEnemyPick?.(move);
+    this.finisher(R, A, move, false);
+  }
+  choose(move) {
+    const c = this.choosing; if (!c) return;
+    this.choosing = null;
+    this.finisher(c.R, c.A, FINISHERS.includes(move) ? move : 'axe', true);
+  }
+
+  finisher(R, A, move, picked) {
+    // picked: the FINAL BLOW title has already been up while you chose, so the blow comes sooner
+    const t = this.turnT, shift = picked ? -1.2 : 0, at = (dt, fn) => this.events.push({ t: t + Math.max(0.02, dt + shift), fn });
     const go = 1.7; // turn-seconds of FINAL BLOW before the blow
+    this.playing = true;
     if (move === 'axe') {
       // pull the axe off its back and raise it, sprint in if it's not close, then the uppercut
       const need = Math.abs(R.x - A.x) > 1.7, to = R.x - A.facing * 1.5, dist = Math.abs(to - A.x);
@@ -1199,12 +1221,53 @@ export class Arena3D {
       at(go, () => { A.anim = { kind: 'attack', weapon: 'laser', t0: this.turnT, reach: false }; });
       at(go + 0.25, () => this.laser(A, R, 'hit'));
       at(go + 0.28, () => this.knockout(R, A, 'laser'));
+    } else if (move === 'frost') {
+      // a frost beam freezes it solid where it stands, it creaks, then bursts into shards
+      at(go - 0.4, () => A.setWeapon('frost'));
+      at(go, () => { A.anim = { kind: 'attack', weapon: 'frost', t0: this.turnT, reach: false }; });
+      at(go + 0.22, () => this.frostBeam(A, R, 'hit'));
+      at(go + 0.35, () => { R.frozen = true; R.frozenSolid = true; R.iceT = Math.max(R.iceT ?? 0, 0.3); this.snd('frost', {}, R.x); });
+      at(go + 0.9, () => { this.snd('clink', {}, R.x); this.burst(R.chestWorld(), 'ice', 12, 1.5); });
+      at(go + 1.25, () => { this.snd('clink', {}, R.x); this.shake = Math.max(this.shake, 0.15); });
+      at(go + 1.6, () => this.knockout(R, A, 'frost'));
     } else {
       at(go - 0.4, () => A.setWeapon('rocket'));
       at(go, () => { A.anim = { kind: 'attack', weapon: 'rocket', t0: this.turnT, reach: false }; });
       at(go + 0.2, () => this.rocket(A, R, 'hit', true));
       at(go + 0.62, () => this.knockout(R, A, 'rocket'));
     }
+  }
+
+  // frost: the frozen bot bursts into ice and parts
+  shatter(R) {
+    const F = R.fall, c = R.chestWorld();
+    F.style = 'shatter'; F.gone = true; F.landed = true; F.settled = true; F.p.copy(c);
+    R.root.updateMatrixWorld(true);
+    const shown = (o) => { let v = o.visible; o.traverseAncestors((p) => { if (p !== R.root && !p.visible) v = false; }); return v; };
+    const meshes = []; R.root.traverse((o) => { if (o.isMesh && shown(o) && !R.iceShell.children.includes(o)) meshes.push(o); });
+    for (const o of meshes.slice(0, 70)) {
+      const wp = new THREE.Vector3(), wq = new THREE.Quaternion(), ws = new THREE.Vector3();
+      o.matrixWorld.decompose(wp, wq, ws);
+      const piece = o.clone(false); piece.position.copy(wp); piece.quaternion.copy(wq); piece.scale.copy(ws); piece.castShadow = true;
+      this.scene.add(piece);
+      const out = wp.clone().sub(c).setY(0).normalize();
+      this.debris.push({ mesh: piece, vel: new THREE.Vector3(out.x * rand(2, 6) - R.facing * rand(0, 2), rand(2, 7), out.z * rand(2, 6) + rand(-1.5, 1.5)), spin: new THREE.Vector3(rand(-14, 14), rand(-14, 14), rand(-14, 14)), rest: false });
+    }
+    const ice = R.iceShell.children[0]?.material;
+    for (let k = 0; k < 46; k++) {
+      const sh = new THREE.Mesh(new THREE.ConeGeometry(rand(0.05, 0.13), rand(0.2, 0.6), 5), ice);
+      sh.position.copy(c).add(new THREE.Vector3(rand(-0.6, 0.6), rand(-1.2, 0.8), rand(-0.6, 0.6)));
+      this.scene.add(sh);
+      this.debris.push({ mesh: sh, vel: new THREE.Vector3(rand(-6, 6), rand(2, 8), rand(-6, 6)), spin: new THREE.Vector3(rand(-16, 16), rand(-16, 16), rand(-16, 16)), rest: false });
+    }
+    R.root.visible = false; R.frozen = false; R.frozenSolid = false; R.iceT = 0;
+    this.burst(c, 'ice', 160, 9, { gravity: -6, drag: 0.8, size: [0.05, 0.12], life: [0.6, 1.3] });
+    this.smoke.emit(60, { pos: c, posJitter: 0.8, dir: new THREE.Vector3(0, 0.4, 0), spread: 1, speed: [1, 4], life: [1, 2], size: [0.5, 0.9], grow: 2.5, drag: 2, ramp: 'steam' });
+    this.light(c, 0xbfe9ff, 90, 500);
+    this.snd('boom', { big: 0.6, gap: 0 }, R.x); this.snd('clink', {}, R.x); this.snd('frost', {}, R.x);
+    this.shake = Math.max(this.shake, 0.6);
+    this.cheer = 1; this.koT = this.realT; this.sfx.play('roar', { big: 1.2 });
+    if (this.winner != null && this.winner !== 'draw') this.confettiBurst(this.winner);
   }
 
   // for the app: true once the whole knockout (and its fireworks) has played
@@ -1291,7 +1354,11 @@ export class Arena3D {
     this.transients.push({ mesh: L, t0: this.now, life: life / this.turnSpeed, light: intensity, pooled: true });
   }
 
+  // a phone buzzes on the big moments (the app turns this on for touch screens)
+  buzz(p) { if (this.haptics) try { navigator.vibrate?.(p); } catch {} }
+
   hurt(R, k) {
+    if (k >= 0.6) this.buzz(Math.round(18 + k * 20));
     R.hurtT = this.now; R.hurtK = k; if (!k || k < 0.6) R.hitStyle = null;
     this.snd('groan', { voice: this.voice(R), hard: k, gap: 0.25 }, R.x);
   }
@@ -1448,7 +1515,8 @@ export class Arena3D {
     const dt = realDt * this.timeScale;
     this.now += dt * 1000;
     const now = this.now, T = now / 1000;
-    if (this.playing) {
+    if (this.choosing && this.realT - this.choosing.t0 > 9) { this.onChooseTimeout?.(); this.choose(FINISHERS[Math.floor(Math.random() * FINISHERS.length)]); }
+    if (this.playing && !this.choosing) {
       this.turnT += dt * this.turnSpeed;
       this.events.sort((a, b) => a.t - b.t);
       while (this.events.length && this.events[0].t <= this.turnT) this.events.shift().fn();
@@ -1637,7 +1705,7 @@ export class Arena3D {
     if (hurt && (R.hitStyle === 'forehand' || R.hitStyle === 'backhand')) twist += hurt * 0.5 * (R.hitStyle === 'forehand' ? -1 : 1);
     for (const m of R.flashMats) m.emissive.setRGB(hurt * 0.9, hurt * 0.18, hurt * 0.08);
     // frozen: everything slows, ice grows
-    R.iceT += ((R.frozen ? 1 : 0) - R.iceT) * Math.min(1, dt * 8);
+    R.iceT += ((R.frozen ? (R.frozenSolid ? 2.05 : 1) : 0) - R.iceT) * Math.min(1, dt * (R.frozenSolid ? 3 : 8));
     R.iceShell.visible = R.iceT > 0.02; R.iceShell.scale.setScalar(Math.max(0.001, R.iceT));
     if (R.frozen) { bob *= 0.1; walk = 0; }
 
@@ -1672,7 +1740,7 @@ export class Arena3D {
     R.neck.rotation.x = -spine * 0.5 + inj * 0.15 - vic * 0.25;
     R.neck.rotation.z = inj * 0.28 * R.facing + twitch * 0.3;
     if (R.dazed) {
-      const d = eo(clamp01((this.realT - R.dazed.t0) / 0.35)), w = this.realT;
+      const d = eo(clamp01((this.realT - R.dazed.t0) / 0.35)) * (R.frozen ? 0.15 : 1), w = this.realT;
       R.body.rotation.z += Math.sin(w * 3.1) * 0.14 * d; R.body.rotation.x += (0.1 + Math.sin(w * 1.7) * 0.06) * d;
       R.body.position.y -= 0.12 * d;
       for (const l of L) l.knee.rotation.x += 0.35 * d;
@@ -1731,6 +1799,7 @@ export class Arena3D {
 
   poseFallen(R, T, dt, now) {
     const F = R.fall;
+    if (F.style === 'shatter') return;
     if (F.style === 'kneel') return this.poseKneel(R, dt, now);
     if (F.style === 'rocket') return this.poseRocket(R, dt, now);
     if (!F.settled) this.stepFall(R, dt, false);

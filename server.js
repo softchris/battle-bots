@@ -203,8 +203,10 @@ const server = createServer(async (req, res) => {
       }
     }
     if (req.method === 'GET') {
-      const file = normalize(join(PUBLIC, pathname === '/' || pathname.startsWith('/r/') ? 'index.html' : pathname));
-      if (!file.startsWith(PUBLIC)) return send(res, 403, 'Forbidden', 'text/plain');
+      // /src/ is the fight engine, served too so the browser can run fights itself (the GitHub Pages build does)
+      const SRC = join(ROOT, 'src');
+      const file = pathname.startsWith('/src/') ? normalize(join(ROOT, pathname)) : normalize(join(PUBLIC, pathname === '/' || pathname.startsWith('/r/') ? 'index.html' : pathname));
+      if (!file.startsWith(PUBLIC) && !(file.startsWith(SRC) && file.endsWith('.js'))) return send(res, 403, 'Forbidden', 'text/plain');
       try {
         return send(res, 200, await readFile(file), TYPES[extname(file)] ?? 'application/octet-stream');
       } catch {

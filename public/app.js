@@ -46,26 +46,63 @@ function unlocked() {
 }
 const moveLabel = (a) => MOVES[a]?.label ?? a;
 
+// ---------- phones ----------
+// in landscape on a phone the right panel is a drawer (scouting, the selected node, the last fight)
+const phone = matchMedia('(max-height: 520px) and (orientation: landscape)');
+const COARSE = matchMedia('(pointer: coarse)').matches; // a finger, not a mouse
+const tap = (w) => (COARSE ? w.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap') : w);
+const buzz = (p) => { if (COARSE) try { navigator.vibrate?.(p); } catch {} };
+// at the booth: full screen and held sideways, where the phone allows it (Android does; iPhones keep the bars)
+async function goFullscreen() {
+  if (!phone.matches && !COARSE) return;
+  try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); await screen.orientation?.lock?.('landscape'); } catch {}
+}
+const readyLabel = () => (phone.matches ? 'Fight ▸' : `Ready: fight ${enemy?.name ?? ''} ▸`);
+function drawer(open) { document.body.classList.toggle('drawer', !!open && phone.matches); }
+function drawerLabel() {
+  const sel = editor?.sel;
+  $('drawerBtn').textContent = sel?.node ? `Edit ${sel.node.length > 12 ? sel.node.slice(0, 11) + '…' : sel.node}` : sel?.edge ? 'Line' : debrief ? 'Last fight' : 'Scout';
+}
+phone.addEventListener('change', () => { drawer(false); if (enemy) $('readyBtn').textContent = readyLabel(); });
+
+// ---------- talking to the server (or not) ----------
+// On GitHub Pages there's no server: the browser simulates the fights itself (local-api.js), and the parts
+// that need the server (bots that run in n8n, saved replay links) are hidden. ?static tries that mode anywhere.
+const STATIC = document.documentElement.hasAttribute('data-static') || new URLSearchParams(location.search).has('static');
+const localApi = STATIC ? import('./local-api.js') : null;
+const api = {
+  async config() { return STATIC ? (await localApi).config() : (await fetch('api/config')).json(); },
+  async match(body) {
+    if (STATIC) return (await localApi).match(body);
+    const res = await fetch('api/match', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'The fight could not start');
+    return data;
+  },
+};
+if (STATIC) document.documentElement.classList.add('static');
+
 // ---------- start ----------
 async function init() {
-  CONFIG = await (await fetch('/api/config')).json();
+  CONFIG = await api.config();
   if (!$('menu').hidden && !$('menuMain').hidden) showMenu(); // now the menu can say how far you've got
-  editor = new PlanEditor($('canvas'), { onChange: planChanged, onSelect: () => { tab = 'node'; flagged = null; renderInspector(); }, costOf: cost });
+  editor = new PlanEditor($('canvas'), { onChange: planChanged, onSelect: (sel) => { tab = 'node'; flagged = null; if (!sel) drawer(false); renderInspector(); }, onTap: () => drawer(true), onConnect: () => buzz(12), costOf: cost });
   fightGraph = new PlanEditor($('fightGraph'), { readonly: true, costOf: cost });
   editor.setWorkflow(wf);
   renderPalette();
   const firstOpen = CONFIG.enemies.find((e) => !beaten.has(e.id)) ?? CONFIG.enemies.at(-1);
   selectEnemy(store.get('enemy', firstOpen.id), { quiet: true });
   $('botName').value = wf.name ?? 'My battle bot';
+  if (STATIC) { $('source').querySelector('[value=webhook]')?.remove(); if (source === 'webhook') source = 'canvas'; }
   $('source').value = source;
   setSource(source);
   requestAnimationFrame(() => editor.fit());
   renderTry(); renderRerun(); renderInspector();
   initArena2d();
 
-  const m = location.pathname.match(/^\/r\/([a-z0-9-]+)/i);
+  const m = !STATIC && location.pathname.match(/^\/r\/([a-z0-9-]+)/i);
   if (m) {
-    const res = await fetch('/api/replays/' + m[1]);
+    const res = await fetch('api/replays/' + m[1]);
     if (res.ok) enterFight(await res.json(), { fromLink: true });
   }
 }
@@ -95,9 +132,57 @@ function renderPalette() {
   document.querySelector('[data-kind="switch"]').hidden = !u.check('switch');
   $('exampleBtn').hidden = !unlockAll;
   document.querySelectorAll('.pal').forEach((b) => {
-    b.onclick = () => editor.addNode(b.dataset.kind, b.dataset.action);
+    b.onclick = () => { if (b.dragged) { b.dragged = false; return; } editor.addNode(b.dataset.kind, b.dataset.action); };
     b.ondragstart = (e) => { e.dataTransfer.setData('text/x-bb-node', JSON.stringify({ kind: b.dataset.kind, action: b.dataset.action })); e.dataTransfer.effectAllowed = 'copy'; };
+    b.onpointerdown = (e) => { if (e.pointerType !== 'mouse') touchDrag(b, e); };
   });
+}
+
+// ---------- the ending picker ----------
+// when your bot wins, the arena waits on FINAL BLOW for you to pick one of the four endings (or picks one after 9 s)
+const FINISH_LABEL = { axe: ['Axe', 'uppercut'], laser: ['Laser', 'to the knees'], rocket: ['Rocket', 'over the crowd'], frost: ['Frost', 'shatter'] };
+function wireFinisher(a) {
+  const box = $('finisher'), hide = () => { box.hidden = true; $('finTimer').style.transition = 'none'; };
+  a.onChoose = (moves, pick) => {
+    $('finBtns').innerHTML = moves.map((m, k) => `<button data-move="${m}">${FINISH_LABEL[m][0]}<small>${COARSE ? '' : `${k + 1} · `}${FINISH_LABEL[m][1]}</small></button>`).join('');
+    buzz([40, 60, 40]);
+    $('finBtns').querySelectorAll('button').forEach((b) => (b.onclick = () => { hide(); pick(b.dataset.move); }));
+    const bar = $('finTimer'); bar.style.transition = 'none'; bar.style.transform = 'scaleX(1)';
+    box.hidden = false; requestAnimationFrame(() => { bar.style.transition = 'transform 9s linear'; bar.style.transform = 'scaleX(0)'; });
+    $('finBtns').querySelector('button')?.focus({ preventScroll: true });
+  };
+  a.onChooseTimeout = hide; a.onChooseCancel = hide;
+}
+document.addEventListener('keydown', (e) => {
+  if ($('finisher').hidden) return;
+  const b = $('finBtns').querySelectorAll('button')[+e.key - 1];
+  if (b) { e.preventDefault(); b.click(); }
+});
+
+// fingers: drag a move off the palette onto the canvas (the mouse uses the browser's own drag and drop).
+// A sideways drag picks it up; up and down still scrolls the palette; a tap adds it after the selected node.
+function touchDrag(b, e0) {
+  const x0 = e0.clientX, y0 = e0.clientY;
+  let ghost = null;
+  const move = (e) => {
+    if (!ghost) {
+      const dx = e.clientX - x0, dy = e.clientY - y0;
+      if (Math.hypot(dx, dy) < 10 || Math.abs(dx) < Math.abs(dy) * 0.8) return;
+      ghost = b.cloneNode(true); ghost.classList.add('pal-ghost');
+      const r = b.getBoundingClientRect(); ghost.style.width = r.width + 'px';
+      document.body.appendChild(ghost); b.setPointerCapture?.(e.pointerId);
+    }
+    ghost.style.transform = `translate(${e.clientX - 40}px, ${e.clientY - 22}px)`;
+    $('canvas').closest('.canvas-wrap').classList.toggle('drop-here', !!document.elementFromPoint(e.clientX, e.clientY)?.closest('#canvas'));
+  };
+  const up = (e) => {
+    b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', up); b.removeEventListener('pointercancel', up);
+    $('canvas').closest('.canvas-wrap').classList.remove('drop-here');
+    if (!ghost) return;
+    ghost.remove(); b.dragged = true; setTimeout(() => (b.dragged = false), 400);
+    if (e.type === 'pointerup' && document.elementFromPoint(e.clientX, e.clientY)?.closest('#canvas')) editor.addNode(b.dataset.kind, b.dataset.action, editor.toCanvas(e.clientX, e.clientY));
+  };
+  b.addEventListener('pointermove', move); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
 }
 
 // ---------- try a turn ----------
@@ -173,9 +258,7 @@ const scheduleRerun = debounce(async () => {
   if (source !== 'canvas' || !lastFight || lastFight.enemy !== enemy.id) return;
   rerun = { pending: true }; renderRerun();
   try {
-    const res = await fetch('/api/match', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enemy: enemy.id, workflow: wf, seed: lastFight.seed, save: false }) });
-    const data = await res.json();
-    rerun = res.ok ? { replay: data } : { error: data.error };
+    rerun = { replay: await api.match({ enemy: enemy.id, workflow: wf, seed: lastFight.seed, save: false }) };
   } catch (e) { rerun = { error: e.message }; }
   renderRerun();
 }, 600);
@@ -202,7 +285,7 @@ function selectEnemy(id, { quiet = false } = {}) {
   enemy = CONFIG.enemies.find((e) => e.id === id);
   store.set('enemy', id);
   $('oppName').textContent = enemy.name;
-  $('readyBtn').textContent = `Ready: fight ${enemy.name} ▸`;
+  $('readyBtn').textContent = readyLabel();
   renderOppMenu();
   if (editor) renderPalette();
   if (!quiet) { rerun = null; renderRerun(); renderInspector(); renderTry(); }
@@ -222,6 +305,7 @@ const nextEnemyAfter = (id) => CONFIG.enemies[CONFIG.enemies.findIndex((e) => e.
 
 // ---------- inspector: the selected node, or the debrief and scouting report ----------
 function renderInspector() {
+  if ($('drawerBtn')) drawerLabel();
   const el = $('inspector');
   if (source !== 'canvas') { el.innerHTML = scoutHtml(enemy) + (debrief ? debriefHtml() : ''); wireScout(el); wireDebrief(el); return; }
   const sel = editor?.sel;
@@ -232,7 +316,7 @@ function renderInspector() {
   } else if (sel.edge) {
     const from = editor.node(sel.edge.from), to = targetOf(wf, sel.edge.from, sel.edge.output);
     const label = kindOf(from) === 'if' ? (sel.edge.output ? ' (false)' : ' (true)') : '';
-    el.innerHTML = tabs + `<h2>Connection</h2><p>From <b>${esc(sel.edge.from)}</b>${label} to <b>${esc(to)}</b>.</p><button class="ghost danger" data-del>Delete connection</button><p class="muted small" style="margin-top:12px">Or select it and press Delete. A move with no arrow out starts again from Start next turn.</p>`;
+    el.innerHTML = tabs + `<h2>Connection</h2><p>From <b>${esc(sel.edge.from)}</b>${label} to <b>${esc(to)}</b>.</p><button class="ghost danger" data-del>Delete connection</button><p class="muted small" style="margin-top:12px">${COARSE ? '' : 'Or select it and press Delete. '}A move with no arrow out starts again from Start next turn.</p>`;
     el.querySelector('[data-del]').onclick = () => editor.deleteSelection();
   } else {
     const n = editor.node(sel.node);
@@ -246,7 +330,7 @@ function howHtml() {
   return `<div class="sec"><div class="label">How your bot runs</div>
     <p>Each turn the arena asks your bot for one move. Moves play one per turn, following the arrows. Checks look at the game and pick the path; they don't use a turn.</p>
     <p>An arrow back up the plan repeats that part. A move with no line out goes back to Start, the same as drawing a line to Start.</p>
-    <p class="muted small">Click a node to change it. Use <b>Try a turn</b> above to see which move your bot picks.</p></div>`;
+    <p class="muted small">${phone.matches ? 'Tap a node to change it. Drag a move from the left onto the canvas, and drag from a node\'s dot to another node to connect them. Pinch to zoom.' : 'Click a node to change it. Use <b>Try a turn</b> above to see which move your bot picks.'}</p></div>`;
 }
 
 const stepText = (st) => [[st.field, st.op, st.value], ...(st.also ?? [])].map(([f, o, v]) => conditionText(condition(f, o, v))).join(' and ');
@@ -473,7 +557,7 @@ async function renderAlt() {
   $('testHook').onclick = testHook;
   if ($('starterHook')) $('starterHook').onclick = async () => {
     $('hookStatus').innerHTML = 'Creating the starter workflow in n8n…';
-    const res = await fetch('/api/bot/starter', { method: 'POST' }); const d = await res.json();
+    const res = await fetch('api/bot/starter', { method: 'POST' }); const d = await res.json();
     if (!res.ok) { $('hookStatus').innerHTML = `<span class="bad">${esc(d.error)}</span>`; return; }
     $('hookUrl').value = d.webhookUrl; store.set('webhook', d.webhookUrl); showHook(); testHook();
   };
@@ -482,13 +566,13 @@ async function renderAlt() {
 async function testHook() {
   const url = $('hookUrl').value.trim(); store.set('webhook', url);
   $('hookStatus').innerHTML = 'Sending your bot a test turn…';
-  const res = await fetch('/api/bot/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ webhookUrl: url, distance: 3 }) });
+  const res = await fetch('api/bot/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ webhookUrl: url, distance: 3 }) });
   const d = await res.json();
   $('hookStatus').innerHTML = d.ok ? `<span class="ok">Your bot answered <code>${esc(d.action)}</code> at distance ${d.distance}, in ${d.ms} ms.</span>` : `<span class="bad">${esc(d.error)}</span>`;
 }
 async function showHook() {
   const url = store.get('webhook', ''); if (!url || !CONFIG.n8n.highlighting) return;
-  const [bot, embed] = await Promise.all([fetch('/api/bot?webhookUrl=' + encodeURIComponent(url)).then((r) => r.json()), fetch('/api/n8n/embed?origin=' + encodeURIComponent(location.origin)).then((r) => r.json())]);
+  const [bot, embed] = await Promise.all([fetch('api/bot?webhookUrl=' + encodeURIComponent(url)).then((r) => r.json()), fetch('api/n8n/embed?origin=' + encodeURIComponent(location.origin)).then((r) => r.json())]);
   const box = $('hookFrame'); if (!box) return;
   if (!bot.ok) { box.innerHTML = `<div class="muted small" style="padding:16px">${esc(bot.reason)}</div>`; return; }
   if (embed.embeddable) { box.innerHTML = `<iframe src="${esc(bot.workflow.editorUrl)}" title="Your workflow in n8n"></iframe>`; return; }
@@ -519,15 +603,13 @@ async function ready() {
   else body.builtin = store.get('builtin', 'brawler');
   const btn = $('readyBtn'); btn.disabled = true; btn.textContent = 'Simulating the fight…';
   try {
-    const res = await fetch('/api/match', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'The fight could not start');
+    const data = await api.match(body);
     if (source === 'canvas') { lastFight = { enemy: enemy.id, seed: data.seed, replay: data }; rerun = null; }
     enterFight(data);
   } catch (e) {
     flagged = null; debrief = null;
     $('inspector').insertAdjacentHTML('afterbegin', `<div class="finding" style="cursor:default">${esc(e.message)}</div>`);
-  } finally { btn.disabled = false; btn.textContent = `Ready: fight ${enemy.name} ▸`; }
+  } finally { btn.disabled = false; btn.textContent = readyLabel(); }
 }
 
 // =====================================================================================================
@@ -546,7 +628,7 @@ function enterFight(r, { fromLink = false } = {}) {
   replay = r; frame = 0; finished = false;
   music?.stop(0.7); // the menu music gives way to the crowd and the bell
   document.body.classList.remove('is-build', 'finale'); document.body.classList.add('is-fight');
-  if (r.id && !r.unsaved) history.replaceState(null, '', '/r/' + r.id);
+  if (r.id && !r.unsaved) history.replaceState(null, '', new URL('r/' + r.id, document.baseURI).pathname);
   $('share').hidden = !r.id || !!r.unsaved;
   const opp = CONFIG.enemies.find((e) => e.id === r.meta?.enemy);
   $('fightTitle').innerHTML = `<b style="color:var(--p1);font-weight:500">${esc(r.names[0])}</b> <span class="muted">vs</span> <b style="color:var(--p2);font-weight:500">${esc(r.names[1])}</b>`;
@@ -564,10 +646,10 @@ function enterFight(r, { fromLink = false } = {}) {
 function exitFight({ result = false } = {}) {
   pause();
   document.body.classList.remove('is-fight', 'finale'); document.body.classList.add('is-build');
-  history.replaceState(null, '', '/');
+  history.replaceState(null, '', new URL('./', document.baseURI).pathname);
   if (arena) arena.setActive(false);
   music?.play();
-  if (result && replay) afterFight(replay);
+  if (result && replay) { afterFight(replay); drawer(true); } // on a phone the debrief opens in the drawer
   requestAnimationFrame(() => editor.fit());
 }
 
@@ -583,7 +665,7 @@ function afterFight(r) {
   renderOppMenu(); renderRerun(); renderInspector(); renderTry();
   if (!store.get('coached', false)) {
     $('coach').hidden = false;
-    $('coach').innerHTML = `<span>This is your bot. Click any node to change it, or use the tips on the right. Then press <b>Ready</b>.</span><button class="link" id="coachOk">Got it</button>`;
+    $('coach').innerHTML = phone.matches ? `<span>Tap a node to change it. The tips are under <b>Last fight</b>. Then <b>Fight</b>.</span><button class="link" id="coachOk">Got it</button>` : `<span>This is your bot. Click any node to change it, or use the tips on the right. Then press <b>Ready</b>.</span><button class="link" id="coachOk">Got it</button>`;
     $('coachOk').onclick = () => { $('coach').hidden = true; store.set('coached', true); };
   }
 }
@@ -639,7 +721,7 @@ function showFrame(k, animate) {
     finished = true;
     const done = () => { if (document.body.classList.contains('is-fight')) exitFight({ result: true }); };
     // a 3D knockout plays FINAL BLOW and its own ending: wait for the arena to say it's over (at most 20 s)
-    if (is3d() && ko) { const t0 = performance.now(); const wait = () => { if (!document.body.classList.contains('is-fight')) return; if (arena.finaleDone() || performance.now() - t0 > 20000) setTimeout(done, 600); else setTimeout(wait, 200); }; setTimeout(wait, 1500); }
+    if (is3d() && ko) { const t0 = performance.now(); const wait = () => { if (!document.body.classList.contains('is-fight')) return; if (arena.finaleDone() || performance.now() - t0 > 45000) setTimeout(done, 600); else setTimeout(wait, 200); }; setTimeout(wait, 1500); }
     else setTimeout(done, (is3d() ? 2600 : 2200) / speed);
   }
 }
@@ -689,7 +771,7 @@ function ensureArena() {
   arenaLoading = import('./arena3d.js').then((m) => {
     $('stage3d').innerHTML = '';
     window.__noBloom = store.get('lite', false);
-    arenaMod = m; arena = new m.Arena3D($('stage3d')); arena.setSound(soundOn); arena.koOverride = store.get('koTest', ''); arena.sfx.setVolume(store.get('sfxVol', 100) / 100);
+    arenaMod = m; arena = new m.Arena3D($('stage3d')); wireFinisher(arena); arena.haptics = COARSE; arena.setSound(soundOn); arena.koOverride = store.get('koTest', ''); arena.sfx.setVolume(store.get('sfxVol', 100) / 100);
     arena.setActive(document.body.classList.contains('is-fight') && view === '3d');
     if (replay) { arena.setState(replay.start); arena.setState(stateAt(frame), scarsAt(frame)); }
     return arena;
@@ -748,6 +830,8 @@ function floatText(x, text, color, small) {
 // ---------- wire up ----------
 $('readyBtn').onclick = ready;
 $('exportBtn').onclick = showExport;
+$('drawerBtn').onclick = () => drawer(!document.body.classList.contains('drawer'));
+$('drawerClose').onclick = () => drawer(false);
 $('source').onchange = (e) => setSource(e.target.value);
 $('botName').onchange = () => { wf.name = $('botName').value.trim() || 'My battle bot'; planChanged(); };
 $('exampleBtn').onclick = () => replacePlan(examplePlan(wf.name));
@@ -763,16 +847,16 @@ $('scrub').oninput = (e) => { pause(); showFrame(+e.target.value, false); };
 $('speed').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; $('speed').textContent = speed + 'x'; };
 $('speed').textContent = speed + 'x';
 $('view').onclick = () => { setView(view === '3d' ? '2d' : '3d'); showFrame(frame, false); };
-$('share').onclick = async () => { const url = location.origin + '/r/' + replay.id; try { await navigator.clipboard.writeText(url); $('share').textContent = 'Copied'; } catch { $('share').textContent = url; } setTimeout(() => ($('share').textContent = 'Share'), 2000); };
+$('share').onclick = async () => { const url = new URL('r/' + replay.id, document.baseURI).href; try { await navigator.clipboard.writeText(url); $('share').textContent = 'Copied'; } catch { $('share').textContent = url; } setTimeout(() => ($('share').textContent = 'Share'), 2000); };
 // sound: the arena's effects and crowd, and the menu music, behind one switch (in the header and the playback bar)
 let music = null;
 const showSound = () => { for (const id of ['sound', 'soundTop']) $(id).textContent = soundOn ? 'Sound on' : 'Sound off'; };
 showSound();
 // testing: pick which knockout plays, whatever weapon lands it
-// the same pick lives in the header (before a fight) and in Settings; they stay in step
-const setKoTest = (v) => { store.set('koTest', v); for (const id of ['koTest', 'koTestTop']) $(id).value = v; if (arena) arena.koOverride = v; };
+// testing: always play one ending (Settings); normally you pick it on screen when you win
+const setKoTest = (v) => { store.set('koTest', v); $('koTest').value = v; if (arena) arena.koOverride = v; };
 setKoTest(store.get('koTest', ''));
-for (const id of ['koTest', 'koTestTop']) $(id).onchange = (e) => setKoTest(e.target.value);
+$('koTest').onchange = (e) => setKoTest(e.target.value);
 const toggleSound = () => { soundOn = !soundOn; store.set('sound', soundOn); showSound(); if (arena) { arena.setSound(soundOn); arena.sfx.unlock(); } music?.setEnabled(soundOn); renderSettings(); };
 $('sound').onclick = toggleSound; $('soundTop').onclick = toggleSound;
 // browsers only allow sound after a click or key press: the first one unlocks it and starts the menu music
@@ -806,7 +890,7 @@ function showMenu() {
   menuPanel('main');
 }
 function startOnePlayer() {
-  $('menu').hidden = true;
+  $('menu').hidden = true; goFullscreen();
   unlockAudio(); // this click is the one browsers want before any sound
   if (!music) { music = new MenuMusic(); music.setEnabled(soundOn); music.setVolume(store.get('musicVol', 100) / 100); }
   if (document.body.classList.contains('is-build')) music.play();

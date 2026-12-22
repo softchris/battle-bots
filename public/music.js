@@ -9,8 +9,8 @@ import { audioContext } from './sfx.js';
 
 // each file holds one 16-bar pass with half a second either side; we loop the pass itself
 const TRACKS = [
-  { name: 'Iron Strut', src: '/audio/menu-iron.mp3', start: 0.5, end: 26.1 },
-  { name: 'Boiler Room', src: '/audio/menu-boiler.mp3', start: 0.5, end: 29.5909 },
+  { name: 'Iron Strut', src: 'audio/menu-iron.mp3', start: 0.5, end: 26.1 },
+  { name: 'Boiler Room', src: 'audio/menu-boiler.mp3', start: 0.5, end: 29.5909 },
 ];
 const LEVEL = 0.42, PASSES = 2, XFADE = 2.5;
 

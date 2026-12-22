@@ -59,8 +59,8 @@ const ICON = {
 };
 
 export class PlanEditor {
-  constructor(el, { readonly = false, onChange = () => {}, onSelect = () => {}, costOf = () => null } = {}) {
-    this.el = el; this.readonly = readonly; this.onChange = onChange; this.onSelect = onSelect; this.costOf = costOf;
+  constructor(el, { readonly = false, onChange = () => {}, onSelect = () => {}, onTap = () => {}, onConnect = () => {}, costOf = () => null } = {}) {
+    this.el = el; this.readonly = readonly; this.onChange = onChange; this.onSelect = onSelect; this.onTap = onTap; this.onConnect = onConnect; this.costOf = costOf;
     this.wf = null; this.sel = null; this.lit = null; this.view = { x: 40, y: 40, k: 1 };
     el.classList.add('plan-editor'); if (readonly) el.classList.add('readonly');
     el.innerHTML = `<svg tabindex="0"><defs>
@@ -139,7 +139,8 @@ export class PlanEditor {
     const label = `<text class="name" x="${g.w / 2}" y="${g.h + 20}" text-anchor="middle">${esc(trim(k === 'trigger' ? 'Start' : n.name, 20))}</text>${sub ? `<text class="sub" x="${g.w / 2}" y="${g.h + 36}" text-anchor="middle">${esc(trim(sub, 24))}</text>` : ''}`;
     const portLabels = (k === 'if' || k === 'switch') ? g.ports.map((p) => `<text class="plabel ${p.label}" x="${p.x + 10}" y="${p.y - 6}">${esc(trim(p.label, 12))}</text>`).join('') : '';
     const input = `<rect class="inport" x="-4" y="${g.h / 2 - 7}" width="8" height="14" rx="2"/>`;
-    const ports = g.ports.map((p, i) => `<circle class="port" data-port="${i}" cx="${p.x}" cy="${p.y}" r="${this.readonly ? 4 : 7}">${this.readonly ? '' : '<title>Drag from here onto another node to connect them</title>'}</circle>`).join('');
+    // on touch screens each dot gets a bigger invisible target round it, so a finger can grab it
+    const ports = g.ports.map((p, i) => `<circle class="port" data-port="${i}" cx="${p.x}" cy="${p.y}" r="${this.readonly ? 4 : 7}">${this.readonly ? '' : '<title>Drag from here onto another node to connect them</title>'}</circle>${!this.readonly && COARSE ? `<circle class="port port-hit" data-port="${i}" cx="${p.x}" cy="${p.y}" r="18"/>` : ''}`).join('');
     const tag = isMove ? (this.lit.error ? '' : `<text class="tag" x="${g.w / 2}" y="-10" text-anchor="middle">this turn</text>`) : isNext ? `<text class="tag next" x="${g.w / 2}" y="-10" text-anchor="middle">next turn</text>` : repeatTarget ? `<text class="tag rep" x="${g.w / 2}" y="-10" text-anchor="middle">repeats from here</text>` : '';
     return `<g class="${cls}" data-node="${esc(n.name)}" transform="translate(${x},${y})">${shape}${ic}${input}${ports}${portLabels}${label}${tag}</g>`;
   }
@@ -230,7 +231,18 @@ export class PlanEditor {
   bind() {
     const svg = this.svg;
     let drag = null;
+    // two fingers: pinch to zoom (and pan), whatever the first finger was doing
+    const touches = new Map(); let pinch = null;
+    const two = () => [...touches.values()].slice(0, 2);
     svg.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        if (drag?.type === 'node' && drag.moved) this.changed();
+        drag = null; this.el.classList.remove('wiring'); this.vp.querySelector('.temp').innerHTML = '';
+        const [a, b] = two(), r = svg.getBoundingClientRect();
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top, k: this.view.k, x: this.view.x, y: this.view.y };
+        return;
+      }
       if (e.button !== 0) return;
       svg.focus({ preventScroll: true });
       const port = e.target.closest('.port'), nodeEl = e.target.closest('[data-node]'), edgeEl = e.target.closest('.edge');
@@ -252,6 +264,14 @@ export class PlanEditor {
       svg.setPointerCapture(e.pointerId);
     });
     svg.addEventListener('pointermove', (e) => {
+      if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && touches.size >= 2) {
+        const [a, b] = two(), r = svg.getBoundingClientRect(), mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+        const k = Math.min(2, Math.max(0.3, pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d));
+        this.view.k = k;
+        this.view.x = mx - (pinch.mx - pinch.x) * (k / pinch.k); this.view.y = my - (pinch.my - pinch.y) * (k / pinch.k);
+        this.applyView(); return;
+      }
       if (!drag) return;
       const [cx, cy] = this.toCanvas(e.clientX, e.clientY);
       if (drag.type === 'pan') {
@@ -270,17 +290,20 @@ export class PlanEditor {
       }
     });
     const end = (e) => {
+      touches.delete(e.pointerId);
+      if (pinch) { if (touches.size < 2) pinch = null; return; }
       if (!drag) return;
       const d = drag; drag = null;
       this.el.classList.remove('wiring');
       this.vp.querySelector('.temp').innerHTML = '';
       if (d.type === 'pan' && !d.moved) this.select(null);
       if (d.type === 'node' && d.moved) this.changed();
+      if (d.type === 'node' && !d.moved) this.onTap(d.n.name);
       if (d.type === 'wire' && d.moved) {
         // dropped on a node (or near it, its label included): connect. Dropped anywhere else: keep what was there.
         const [ex, ey] = this.toCanvas(e.clientX, e.clientY);
         const to = this.nodeAt(ex, ey, d.from);
-        if (to) { connect(this.wf, d.from, d.output, to.name); this.changed(); } // a line to Start: next turn starts over
+        if (to) { connect(this.wf, d.from, d.output, to.name); this.changed(); this.onConnect(); } // a line to Start: next turn starts over
         else this.render();
       }
     };
@@ -310,6 +333,7 @@ export class PlanEditor {
   }
 }
 let uid8 = 0;
+const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 const trim = (s, n) => (s.length > n ? s.slice(0, n - 1) + '\u2026' : s);
 
 // A replay's graph ({ nodes: [{ name, type, position }], connections: [{ from, to, output }] }) as workflow JSON,
