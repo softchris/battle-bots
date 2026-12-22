@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en" data-static>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e0918">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>n8n Battle Bots</title>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%276%27 y=%278%27 width=%2720%27 height=%2716%27 rx=%275%27 fill=%27%23fd8925%27/%3E%3Crect x=%2710%27 y=%2712%27 width=%2712%27 height=%275%27 rx=%272.5%27 fill=%27%230e0918%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<base href="./">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="is-build">
+<div class="menu" id="menu">
+  <div class="menu3d" id="menu3d"></div>
+  <div class="menu-inner">
+    <div class="menu-brand">n8n</div>
+    <h1>Battle Bots</h1>
+    <p>Your workflow is your bot.</p>
+    <div class="menu-buttons" id="menuMain">
+      <button class="btn menu-btn" id="onePlayer">1 Player</button>
+      <button class="menu-btn menu-alt" id="newGame">New game</button>
+      <button class="menu-btn menu-alt" id="settingsBtn">Settings</button>
+      <button class="menu-btn soon" id="twoPlayers" disabled>2 Players <span>coming soon</span></button>
+    </div>
+    <div class="menu-panel" id="menuConfirm" hidden>
+      <h2>Start a new game?</h2>
+      <p class="small">Your plan goes back to the starter, and the opponents you've beaten are locked again. Your settings and n8n webhook stay.</p>
+      <div class="menu-buttons">
+        <button class="btn menu-btn" id="confirmNew">Start over</button>
+        <button class="menu-btn menu-alt" id="cancelNew">Keep my progress</button>
+      </div>
+    </div>
+    <div class="menu-panel settings" id="menuSettings" hidden>
+      <h2>Settings</h2>
+      <div class="set-row"><span>Sound</span><div class="seg" data-set="sound"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+      <div class="set-row"><span>Music volume</span><input type="range" id="setMusic" min="0" max="100" step="5" aria-label="Music volume"></div>
+      <div class="set-row"><span>Effects volume</span><input type="range" id="setSfx" min="0" max="100" step="5" aria-label="Effects volume"></div>
+      <div class="set-row"><span>Arena</span><div class="seg" data-set="view"><button data-v="3d">3D</button><button data-v="2d">2D</button></div></div>
+      <div class="set-row"><span>Graphics</span><div class="seg" data-set="lite"><button data-v="full">Full</button><button data-v="lite">Lite</button></div></div>
+      <div class="set-row"><span>Fight speed</span><div class="seg" data-set="speed"><button data-v="1">1x</button><button data-v="2">2x</button><button data-v="4">4x</button></div></div>
+      <div class="set-row"><span>Opponents</span><div class="seg" data-set="unlock"><button data-v="order">In order</button><button data-v="all">All open</button></div></div>
+      <div class="set-row"><span>Test knockout <small>for testing</small></span>
+        <select id="koTest" class="ko-test" aria-label="Test knockout">
+          <option value="">Pick on screen</option>
+          <option value="axe">Always axe uppercut</option>
+          <option value="laser">Always laser</option>
+          <option value="rocket">Always rocket</option>
+          <option value="frost">Always frost shatter</option>
+        </select></div>
+      <div class="menu-buttons"><button class="btn menu-btn" id="settingsBack">Done</button></div>
+    </div>
+    <div class="menu-foot" id="menuFoot">Build a bot, beat six opponents, one idea at a time. <span class="muted">Press Enter to start.</span></div>
+  </div>
+</div>
+<div class="app">
+  <header class="topbar">
+    <button class="logo" id="logoBtn" title="Back to the menu">n8n <b>Battle Bots</b></button>
+    <div class="opp-wrap">
+      <button class="opp" id="oppBtn" aria-haspopup="true">vs <b id="oppName">…</b> <span class="caret">▾</span></button>
+      <div class="opp-menu" id="oppMenu" hidden></div>
+    </div>
+    <div class="title build-only">
+      <input id="botName" spellcheck="false" aria-label="Bot name">
+      <select id="source" aria-label="Where your bot runs">
+        <option value="canvas">built here</option>
+        <option value="webhook">runs in n8n</option>
+        <option value="builtin">built-in bot</option>
+      </select>
+    </div>
+    <div class="title fight-only"><span id="fightTitle"></span></div>
+    <div class="actions build-only">
+      <button class="ghost" id="soundTop" title="Music and sound on or off">Sound on</button>
+      <button class="ghost src-canvas" id="exportBtn">Export to n8n</button>
+      <button class="btn" id="readyBtn">Ready: fight ▸</button>
+    </div>
+    <div class="actions fight-only">
+      <button class="ghost" id="skipBtn">Skip to the end</button>
+      <button class="ghost" id="backBtn">Back to your bot</button>
+    </div>
+  </header>
+
+  <!-- 1. Build: your bot is a plan of moves -->
+  <main id="build">
+    <aside class="palette src-canvas">
+      <div class="label">Moves · one turn each</div>
+      <div class="moves" id="moves"></div>
+      <div class="label">Checks · no turn</div>
+      <button class="pal check" draggable="true" data-kind="if"><b>IF</b> · yes or no</button>
+      <button class="pal check" draggable="true" data-kind="switch"><b>Switch</b> · one of several</button>
+      <div class="muted small" id="lockedNote" style="margin:-6px 0 10px"></div>
+      <div class="pal-help">Click to add after the selected node, or drag onto the canvas.<br><br><b>To connect:</b> drag from the dot on a node's right edge onto another node, Start included. Click a line and press Delete to remove it.</div>
+      <div class="grow"></div>
+      <div class="pal-foot">
+        <button class="link" id="exampleBtn">Load a bigger example plan</button>
+        <button class="link" id="clearBtn">Back to the starter plan</button>
+        <div class="muted small"><b>Code, AI Agent:</b> export to n8n to use these.</div>
+      </div>
+    </aside>
+
+    <section class="center">
+      <div class="try src-canvas" id="try"></div>
+      <div class="canvas-wrap src-canvas">
+        <div id="canvas" class="canvas"></div>
+        <div class="coach" id="coach" hidden></div>
+        <div class="canvas-tools"><button class="ghost phone-only" id="drawerBtn">Scout</button><button class="ghost" id="fitBtn" title="Fit the plan on screen">Fit</button><button class="ghost" id="undoBtn" title="Undo (Ctrl+Z)">Undo</button></div>
+      </div>
+      <div class="rerun src-canvas" id="rerun"></div>
+      <div class="alt" id="alt"></div>
+    </section>
+
+    <aside class="inspector" id="inspector"></aside>
+    <button class="drawer-close phone-only" id="drawerClose" aria-label="Close">&times;</button>
+  </main>
+
+  <!-- 2. Fight: the arena fills the screen, your plan is a minimap top left -->
+  <main id="fight">
+    <aside class="wfpanel">
+      <div class="wf-head"><span>Your bot</span><b id="wfTurn">turn 0</b></div>
+      <div id="fightGraph" class="canvas fight-graph"></div>
+      <div class="thisturn" id="thisTurn"></div>
+      <div class="log" id="log"></div>
+    </aside>
+    <section class="arena" id="arena">
+      <div class="hud"><div class="side-hud" id="hud0"></div><div class="turn-badge"><div class="n" id="turnN">0</div><div class="l">turn</div></div><div class="side-hud" id="hud1"></div></div>
+      <div class="stage3d" id="stage3d"><div class="loading">Loading the 3D arena…</div></div>
+      <div class="stage" id="stage">
+        <div class="lane" id="lane"></div>
+        <svg class="fx" id="fx" preserveAspectRatio="none"></svg>
+        <div class="callout p1" id="call0"></div><div class="callout p2" id="call1"></div>
+        <div class="bot p1" id="bot0"></div><div class="bot p2" id="bot1"></div>
+      </div>
+      <div class="finisher" id="finisher" hidden>
+        <div class="fin-title">Choose the final blow</div>
+        <div class="fin-btns" id="finBtns"></div>
+        <div class="fin-timer"><i id="finTimer"></i></div>
+      </div>
+      <div class="playback">
+        <button class="ghost" id="prev" title="Previous turn">&#9664;</button>
+        <button class="ghost" id="play" title="Play or pause">Pause</button>
+        <button class="ghost" id="next" title="Next turn">&#9654;</button>
+        <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Turn">
+        <button class="ghost sp" id="speed">1x</button>
+        <button class="ghost" id="view" title="Switch between the 3D arena and the 2D lane">2D</button>
+        <button class="ghost" id="sound" title="Turn the arena sound on or off">Sound on</button>
+        <button class="ghost" id="share" title="Copy replay link">Share</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="rotate" id="rotate"><div><div class="rotate-phone"></div><b>Turn your phone sideways</b><span>Battle Bots plays in landscape.</span></div></div>
+<div class="modal" id="modal" hidden><div class="modal-card" id="modalCard"></div></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
